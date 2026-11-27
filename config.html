@@ -9577,6 +9577,71 @@ var DragKnife = (function () {
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = DragKnife;
 /* END lib/drag-knife.cjs */
+/* BEGIN lib/stroke-font.cjs */
+// A single-stroke font, from Spoilboard Toolbox (com.tmuka.spoilboard-toolbox) by way of
+// Laser Toolbox (lib/stroke-font.cjs, which adds % / +): keep the glyphs in step.
+var STROKE_FONT = (function() {
+  var O = [[1, 0], [0, 1], [0, 5], [1, 6], [3, 6], [4, 5], [4, 1], [3, 0], [1, 0]];
+  var P = [[0, 0], [0, 6], [3, 6], [4, 5], [4, 4], [3, 3], [0, 3]];
+  return {
+    A: [[[0, 0], [0, 4], [2, 6], [4, 4], [4, 0]], [[0, 3], [4, 3]]],
+    B: [[[0, 0], [0, 6], [3, 6], [4, 5], [4, 4], [3, 3], [0, 3]], [[3, 3], [4, 2], [4, 1], [3, 0], [0, 0]]],
+    C: [[[4, 5], [3, 6], [1, 6], [0, 5], [0, 1], [1, 0], [3, 0], [4, 1]]],
+    D: [[[0, 0], [0, 6], [2, 6], [4, 4], [4, 2], [2, 0], [0, 0]]],
+    E: [[[4, 6], [0, 6], [0, 0], [4, 0]], [[0, 3], [3, 3]]],
+    F: [[[4, 6], [0, 6], [0, 0]], [[0, 3], [3, 3]]],
+    G: [[[4, 5], [3, 6], [1, 6], [0, 5], [0, 1], [1, 0], [3, 0], [4, 1], [4, 3], [2, 3]]],
+    H: [[[0, 0], [0, 6]], [[4, 0], [4, 6]], [[0, 3], [4, 3]]],
+    I: [[[1, 6], [3, 6]], [[2, 6], [2, 0]], [[1, 0], [3, 0]]],
+    J: [[[4, 6], [4, 1], [3, 0], [1, 0], [0, 1]]],
+    K: [[[0, 0], [0, 6]], [[4, 6], [0, 2]], [[1, 3], [4, 0]]],
+    L: [[[0, 6], [0, 0], [4, 0]]],
+    M: [[[0, 0], [0, 6], [2, 3], [4, 6], [4, 0]]],
+    N: [[[0, 0], [0, 6], [4, 0], [4, 6]]],
+    O: [O],
+    P: [P],
+    Q: [O, [[2, 2], [4, 0]]],
+    R: [P, [[2, 3], [4, 0]]],
+    S: [[[4, 5], [3, 6], [1, 6], [0, 5], [0, 4], [1, 3], [3, 3], [4, 2], [4, 1], [3, 0], [1, 0], [0, 1]]],
+    T: [[[0, 6], [4, 6]], [[2, 6], [2, 0]]],
+    U: [[[0, 6], [0, 1], [1, 0], [3, 0], [4, 1], [4, 6]]],
+    V: [[[0, 6], [2, 0], [4, 6]]],
+    W: [[[0, 6], [1, 0], [2, 3], [3, 0], [4, 6]]],
+    X: [[[0, 0], [4, 6]], [[0, 6], [4, 0]]],
+    Y: [[[0, 6], [2, 3], [4, 6]], [[2, 3], [2, 0]]],
+    Z: [[[0, 6], [4, 6], [0, 0], [4, 0]]],
+    '0': [O, [[1, 1], [3, 5]]],
+    '1': [[[1, 5], [2, 6], [2, 0]], [[1, 0], [3, 0]]],
+    '2': [[[0, 5], [1, 6], [3, 6], [4, 5], [4, 4], [0, 0], [4, 0]]],
+    '3': [[[0, 5], [1, 6], [3, 6], [4, 5], [4, 4], [3, 3], [1, 3]], [[3, 3], [4, 2], [4, 1], [3, 0], [1, 0], [0, 1]]],
+    '4': [[[3, 0], [3, 6], [0, 2], [4, 2]]],
+    '5': [[[4, 6], [0, 6], [0, 3], [3, 3], [4, 2], [4, 1], [3, 0], [1, 0], [0, 1]]],
+    '6': [[[4, 5], [3, 6], [1, 6], [0, 5], [0, 1], [1, 0], [3, 0], [4, 1], [4, 2], [3, 3], [0, 3]]],
+    '7': [[[0, 6], [4, 6], [1, 0]]],
+    '8': [[[1, 3], [0, 4], [0, 5], [1, 6], [3, 6], [4, 5], [4, 4], [3, 3], [1, 3], [0, 2], [0, 1], [1, 0], [3, 0], [4, 1], [4, 2], [3, 3]]],
+    '9': [[[0, 1], [1, 0], [3, 0], [4, 1], [4, 5], [3, 6], [1, 6], [0, 5], [0, 4], [1, 3], [4, 3]]],
+    '.': [[[2, 0], [2, 0.5]]],
+    '-': [[[1, 3], [3, 3]]],
+    '%': [[[0, 0], [4, 6]], [[0, 6], [1, 6], [1, 5], [0, 5], [0, 6]], [[3, 1], [4, 1], [4, 0], [3, 0], [3, 1]]],
+    '/': [[[0, 0], [4, 6]]],
+    '+': [[[2, 1], [2, 5]], [[0, 3], [4, 3]]]
+  };
+})();
+// How wide text is at a height.
+function textWidth(text, h) { return String(text).length ? (String(text).length * 6 - 2) * h / 6 : 0; }
+// Text as strokes (lists of points, mm), its bottom left at (x, y).
+function textStrokes(text, x, y, h) {
+  var k = h / 6, out = [];
+  String(text).toUpperCase().split('').forEach(function(ch, i) {
+    (STROKE_FONT[ch] || []).forEach(function(line) {
+      out.push(line.map(function(p) { return { x: x + (i * 6 + p[0]) * k, y: y + p[1] * k }; }));
+    });
+  });
+  return out;
+}
+
+if (typeof module !== 'undefined' && module.exports) module.exports = { STROKE_FONT: STROKE_FONT, textWidth: textWidth, textStrokes: textStrokes };
+/* END lib/stroke-font.cjs */
 /* BEGIN lib/box-net.cjs */
 // Folding Box Maker: box nets. Pure functions, no DOM; used by config.html
 // (copied in between BEGIN/END markers) and by the tests. All sizes in mm.
@@ -10670,7 +10735,7 @@ var BoxGcode = (function () {
     if (nr.style === 'trayLid') L.push(comment('The lid fits over the base with ' + r(i.clearance) + ' mm clearance'));
     if (nr.style === 'calibration') {
       L.push(comment('Calibration strip: fold both folds 90 deg the same way, into a U'));
-      L.push(comment('Measure M, the inside between the two walls (target 40 mm)'));
+      L.push(comment('Measure M, the inside between the two walls: it should be 40 mm'));
       L.push(comment('New Allowance per Fold = ' + r(i.foldAllowance) + ' + [40 - M] / ' + r(i.thickness)));
     }
     if (o.shareCuts && head !== 'endmill') L.push(comment('Shared cuts: edges that touch are cut once'));
@@ -11097,7 +11162,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
       net.cuts.inner.forEach(function (l) { el('path', { d: pathOf(l.map(f), true), class: 'fb-flat-cut' }, svg); });
       if (c.lay.placed.length > 2) return;
       var fs = Math.max(W, H) * 0.022;
-      var t = el('text', { x: it.x + it.w / 2, y: -(it.y + it.h / 2), 'text-anchor': 'middle', 'dominant-baseline': 'middle', class: 'fb-label', 'font-size': fs }, svg);
+      // The size above the net, clear of anything drawn on it (or below when at the sheet's top).
+      var ly = it.y + it.h + fs * 1.1 < H ? it.y + it.h + fs * 0.9 : it.y - fs * 0.9;
+      var t = el('text', { x: it.x + it.w / 2, y: -ly, 'text-anchor': 'middle', 'dominant-baseline': 'middle', class: 'fb-label', 'font-size': fs }, svg);
       t.textContent = (c.net.nets.length > 1 ? net.name + ' ' : '') + dim(net.size.w) + ' x ' + dim(net.size.h);
     });
     // Keepout zones on the sheet, from where X0 Y0 is now.
@@ -11177,7 +11244,10 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     ROOT.querySelectorAll('[data-style]').forEach(function (e) { e.hidden = e.getAttribute('data-style').split(' ').indexOf(v.style) < 0; });
     ROOT.querySelectorAll('[data-head]').forEach(function (e) { e.hidden = e.getAttribute('data-head').split(' ').indexOf(v.head) < 0; });
     ROOT.querySelectorAll('[data-joint]').forEach(function (e) { e.hidden = v.joint !== e.getAttribute('data-joint'); });
-    ROOT.querySelectorAll('[data-has]').forEach(function (e) { e.hidden = e.hidden || !v[e.getAttribute('data-has')]; });
+    ROOT.querySelectorAll('[data-has]').forEach(function (e) {
+      var st = e.getAttribute('data-style');
+      e.hidden = (st && st.split(' ').indexOf(v.style) < 0) || !v[e.getAttribute('data-has')];
+    });
     $('fb-legend-fold').textContent = v.printSide === 'outside' ? 'Fold, bends away (mountain)' : 'Fold, bends toward you (valley)';
     ROOT.querySelectorAll('[data-fold]').forEach(function (e) { e.hidden = e.getAttribute('data-fold') !== fm; });
     $('fb-foldMethod').closest('.fb-field').hidden = v.head !== 'pen' && !!v.penFirst;

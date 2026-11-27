@@ -5,6 +5,8 @@ box's inside (or outside) size and the material's thickness; it draws the flat b
 and writes G-code that cuts it out and marks, scores, creases, dashes or grooves the fold lines, with a **pen**, a
 **laser**, a **drag knife** or an **end mill**.
 
+![The dialog: a carton with lettering, hand holes and a tear strip](docs/images/carton.png)
+
 ## Boxes
 
 | Style | What it is |
@@ -15,11 +17,32 @@ and writes G-code that cuts it out and marks, scores, creases, dashes or grooves
 | Reverse tuck end (ECMA A20) | A folding carton: tuck flaps top (back) and bottom (front), dust flaps |
 | Straight tuck end (ECMA A15) | The same, both tucks on the back |
 | Mailer (FEFCO 0427 style) | One piece: double side and front walls locking into the base, a hinged lid with a front tuck |
+| Half slotted carton (FEFCO 0200) | A slotted carton with bottom flaps only: an open top, for a separate lid |
+| Full overlap carton (FEFCO 0203) | The long flaps are the full width and overlap: stronger |
+| Snap-lock bottom carton | A tuck top; the bottom snaps shut, the front flap's tongue through a slot in the back flap |
+| Pillow box | Two faces and curved ends that flex closed |
+| Dividers | Slotted strips that fit together into rows and columns inside a box |
 
 - **Joint:** tape (the default; the last wall meets the first and tape covers the seam) or a glue tab.
 - **Material:** presets from paper (0.1 mm) to double-wall corrugated (7 mm). Each fold makes the panels on its outside
   about one thickness wider: **Allowance per Fold** (in thicknesses, default 1) sets that. Fold a test piece and tune it.
 - **Flap Slot:** the gap between flaps (auto: twice the thickness, at least 1 mm; with an end mill, at least the bit).
+
+## Extras
+
+- **Print Side:** *Inside Up* (the face you see becomes the box's inside; folds bend toward you) or *Outside Up*
+  (lettering shows outside; folds bend away).
+- **Lettering** in a single-stroke font on the front, back, sides, all walls or the lid: drawn by the pen, marked by the
+  laser at Fold Power, or engraved shallow by an end mill.
+- **Hand holes** in the side walls, a **window** in the front, a **tear strip** (two perforated lines round the walls),
+  and **lock slits** on tuck flaps so they click shut.
+- **Size from an item:** its length, width and height plus room around it become the inside size.
+
+## Getting the size right
+
+- **Calibration Strip:** a strip with two folds in your material and tool. Fold it into a U and measure the inside; the
+  program's header gives the new Allowance per Fold.
+- **Laser Test Grid:** short lines at 10–100% power and four feeds, to find the fold line's power on a scrap.
 
 ## Tools and folds
 
@@ -39,11 +62,22 @@ Folds and inside cuts run first and each net's outline last, so the net stays pu
 
 ## Sheet
 
+![Tuck-end cartons with windows nested on a sheet](docs/images/tuck-nested.png)
+
+
 X0 Y0 is the sheet's front left corner, Z0 its top. Nets are nested by their real outlines, not their boxes: each goes
 as far to the front and left as it fits, turned whichever way interlocks best (or only 0/180 or 90/270 degrees, to
 keep corrugated flutes one way), Gap apart. Ask for a number of copies, or **Fill the sheet**; the dialog says how much
 of the sheet the nets cover. With an end mill the gap and margin are kept at least the bit wide. A layout that doesn't
-fit the sheet or the machine's travel is refused.
+fit the sheet is refused. Once the machine is homed, the cut is checked from where X0 Y0 is now against the machine's
+travel and every keepout zone that's on (drawn on the sheet). **Shared cuts** (laser, knife, pen) lets nets touch and
+cuts their common edges once.
+
+## Keep and reuse
+
+**Saved Boxes** keeps whole setups by name. **Also save programs to File Manager** keeps each program in File Manager ›
+FoldingBox, with its settings after M30, and **Load from File Manager** brings them back. **Help** in the dialog
+explains it all.
 
 ## Programs
 

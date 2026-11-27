@@ -483,3 +483,11 @@ test('lettering on the sides stays clear of the hand holes', () => {
     holes.forEach((h) => assert.ok(b.y1 < h.y0 || b.y0 > h.y1 || b.x1 < h.x0 || b.x0 > h.x1, 'clear of the hole'));
   });
 });
+
+test('config.html carries every lib file (a missing one fails silently in the dialog)', () => {
+  const fs = require('node:fs'), path = require('node:path');
+  const html = fs.readFileSync(path.join(__dirname, '..', 'config.html'), 'utf8');
+  fs.readdirSync(path.join(__dirname, '..', 'lib')).filter((f) => f.endsWith('.cjs')).forEach((f) => {
+    assert.ok(html.includes('/* BEGIN lib/' + f + ' */'), f + ' is not inlined');
+  });
+});

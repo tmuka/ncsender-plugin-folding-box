@@ -12,7 +12,7 @@ let html = fs.readFileSync(file, 'utf8');
 const libs = [
   ['ncsender-unit-input', 'node_modules/ncsender-unit-input/dist/unit-input.global.js'],
   ['clipper-lib', 'node_modules/clipper-lib/clipper.js'],
-  'lib/drag-knife.cjs', 'lib/box-net.cjs', 'lib/box-layout.cjs', 'lib/box-gcode.cjs'
+  'lib/drag-knife.cjs', 'lib/stroke-font.cjs', 'lib/box-net.cjs', 'lib/box-layout.cjs', 'lib/box-gcode.cjs'
 ].map((l) => (Array.isArray(l) ? l : [l, l]));
 const stale = [];
 for (const [lib, src] of libs) {
