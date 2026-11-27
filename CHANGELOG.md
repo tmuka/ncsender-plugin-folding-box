@@ -1,5 +1,9 @@
 # Changelog
 
+## Unreleased
+
+- On/off options are switches, like ncSender's visualizer (Spindle View, Auto-Fit).
+
 ## 0.1.0: first release
 
 - Boxes: regular slotted carton, half slotted, full overlap, tray, tray with lid, reverse and straight tuck end,

@@ -39,7 +39,22 @@
   .fb-seg button + button { border-left: 1px solid var(--fb-edge) !important; }
   .fb-seg button.on { background: var(--color-accent) !important; color: #fff !important; font-weight: 600 !important; }
   .fb-check { display: flex; align-items: center; gap: 8px; font-size: 0.85rem; cursor: pointer; }
-  .fb-check input { width: 18px; height: 18px; accent-color: var(--color-accent); }
+  /* Switches as in ncSender's visualizer (Spindle View, Auto-Fit): 50 x 28, the checkbox itself drawn as one. */
+  .fb-check input[type="checkbox"] {
+    -webkit-appearance: none; appearance: none; position: relative; flex-shrink: 0; margin: 0; cursor: pointer;
+    width: 50px; height: 28px; border-radius: 28px; transition: background-color 0.3s;
+    background-color: color-mix(in srgb, #ccc var(--overlay-alpha, 100%), transparent);
+    box-shadow: inset 0 0 0 1px rgba(0, 0, 0, 0.3);
+  }
+  .fb-check input[type="checkbox"]::before {
+    content: ""; position: absolute; left: 3px; top: 3px; width: 22px; height: 22px; border-radius: 50%;
+    background: white; transition: transform 0.3s;
+  }
+  .fb-check input[type="checkbox"]:checked { background-color: var(--color-accent-overlay, var(--color-accent)); }
+  .fb-check input[type="checkbox"]:checked::before { transform: translateX(22px); }
+  .fb-check input[type="checkbox"]:focus-visible { outline: 2px solid var(--color-accent); outline-offset: 2px; }
+  .fb-check input[type="checkbox"]:disabled { opacity: 0.5; cursor: not-allowed; }
+  @supports not (color: color-mix(in srgb, red 50%, transparent)) { .fb-check input[type="checkbox"] { background-color: #ccc; } }
   .fb-hint { font-size: 0.8rem; color: var(--color-text-secondary); }
   .fb-hint.fb-warn { color: var(--fb-warm); }
   .fb-view { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 10px; padding: 8px; position: relative; }
