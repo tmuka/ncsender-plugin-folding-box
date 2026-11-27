@@ -5,7 +5,7 @@ const BoxNet = require('../lib/box-net.cjs');
 const BoxLayout = require('../lib/box-layout.cjs');
 const BoxGcode = require('../lib/box-gcode.cjs');
 
-const STYLES = Object.keys(BoxNet.STYLES);
+const STYLES = Object.keys(BoxNet.STYLES).filter((k) => !BoxNet.STYLES[k].hidden);
 const base = { length: 200, width: 150, height: 100, thickness: 3 };
 const near = (a, b, tol, msg) => assert.ok(Math.abs(a - b) <= (tol || 1e-6), `${msg || ''}: ${a} vs ${b}`);
 const absArea = (pts) => Math.abs(BoxNet.area(pts));
@@ -341,4 +341,145 @@ test('nesting: interlocking nets fill more of the sheet than their boxes would',
   assert.ok(lay.copies > Math.max(byBox, byBox90), lay.copies + ' vs ' + Math.max(byBox, byBox90));
   const st = BoxLayout.strokes(nr, lay);
   for (let i = 0; i < st.outlines.length; i++) for (let j = i + 1; j < st.outlines.length; j++) assert.ok(overlap(st.outlines[i], st.outlines[j]) < 1e-3);
+});
+
+// ----- the new styles and extras -----
+
+const bbox = (pts) => ({ x0: Math.min(...pts.map((p) => p[0])), x1: Math.max(...pts.map((p) => p[0])), y0: Math.min(...pts.map((p) => p[1])), y1: Math.max(...pts.map((p) => p[1])) });
+const inside = (pts, poly) => { const b = bbox(poly); return pts.every((p) => p[0] >= b.x0 - 1e-6 && p[0] <= b.x1 + 1e-6 && p[1] >= b.y0 - 1e-6 && p[1] <= b.y1 + 1e-6); };
+
+test('half slotted: no top flaps; full overlap: the long flaps are the full width', () => {
+  const h = BoxNet.buildNet({ ...base, style: 'hsc' }).nets[0];
+  assert.equal(h.panels.filter((p) => /flap/.test(p.name)).length, 4);
+  const f = BoxNet.buildNet({ ...base, style: 'fol' }).nets[0];
+  const outer = f.panels.filter((p) => p.name === 'Outer flap').map((p) => bbox(p.pts));
+  outer.forEach((b) => near(b.y1 - b.y0, 150 + 3, 1e-9, 'full width'));
+  f.panels.filter((p) => p.name === 'Inner flap').forEach((p) => { const b = bbox(p.pts); near(b.y1 - b.y0, (150 + 3) / 2, 1e-9); });
+});
+
+test('snap-lock bottom: the tongue reaches past the slot in the back flap', () => {
+  const nr = BoxNet.buildNet({ ...base, style: 'snapLock' }), net = nr.nets[0];
+  const front = net.panels.find((p) => p.name === 'Bottom front flap'), back = net.panels.find((p) => p.name === 'Bottom back flap');
+  const fb = bbox(front.pts), bb = bbox(back.pts), slot = bbox(net.cuts.inner[0]);
+  const C = 150 + 3, foldY = bb.y1;                  // both flaps hang below the body's bottom fold
+  const tongue = foldY - fb.y0;                      // how far the front flap reaches from its fold
+  const slotFromBack = foldY - (slot.y0 + slot.y1) / 2;
+  const slotFromFront = C - slotFromBack;            // folded, where the slot sits measured from the front
+  assert.ok(slotFromFront > C / 2 && slotFromFront < tongue, `${slotFromFront} vs ${C / 2}..${tongue}`);
+  assert.ok(inside(net.cuts.inner[0], back.pts), 'slot in the back flap');
+});
+
+test('pillow box: curved creases, and no folded view', () => {
+  const nr = BoxNet.buildNet({ ...base, style: 'pillow', height: 30 });
+  assert.ok(nr.noFold);
+  assert.ok(nr.nets[0].folds.length > 40, 'the crease arcs come in short pieces');
+  near(absArea(nr.nets[0].cuts.outline), nr.nets[0].panels.reduce((s, p) => s + absArea(p.pts), 0), 1e-3);
+});
+
+test('dividers: strips slotted halfway, from the top and the bottom', () => {
+  const nr = BoxNet.buildNet({ style: 'dividers', length: 200, width: 150, height: 60, thickness: 2, rows: 3, cols: 4 });
+  const long = nr.nets.filter((n) => n.name === 'Long divider'), short = nr.nets.filter((n) => n.name === 'Short divider');
+  assert.equal(long.length, 2); assert.equal(short.length, 3);
+  near(long[0].size.w, 199, 1e-9); near(short[0].size.w, 149, 1e-9); near(long[0].size.h, 59, 1e-9);
+  // Each long strip loses 3 slots of 2.3 x 29.5 from its area.
+  near(absArea(long[0].cuts.outline), 199 * 59 - 3 * 2.3 * 29.5, 1e-6);
+  near(absArea(short[0].cuts.outline), 149 * 59 - 2 * 2.3 * 29.5, 1e-6);
+});
+
+test('tuck flaps: lock slits shorten the hinge; end mills get square notches', () => {
+  const hinge = (net) => { const t = net.panels.findIndex((p) => p.name === 'Tuck flap'); return Math.max(...net.hinges.filter((h) => h.panels.includes(t)).map((h) => Math.hypot(h.b[0] - h.a[0], h.b[1] - h.a[1]))); };
+  const on = BoxNet.buildNet({ ...base, style: 'reverseTuck', lockSlits: true }).nets[0], off = BoxNet.buildNet({ ...base, style: 'reverseTuck', lockSlits: false }).nets[0];
+  assert.ok(hinge(off) - hinge(on) >= 4 - 1e-9, hinge(off) + ' vs ' + hinge(on));
+  const mill = BoxNet.buildNet({ ...base, style: 'reverseTuck', lockSlits: true, minCut: 3.5 }).nets[0];
+  assert.ok(mill.panels.find((p) => p.name === 'Tuck flap').pts.length === 8, 'square notches');
+});
+
+test('hand holes, a window and lettering sit inside their walls; a tray lid gets lettering only on top', () => {
+  const nr = BoxNet.buildNet({ ...base, style: 'rsc', handHoles: true, window: true, text: 'THIS SIDE UP', textPanel: 'front', printSide: 'outside' });
+  const net = nr.nets[0], sides = net.panels.filter((p) => p.role === 'side'), front = net.panels.find((p) => p.role === 'front');
+  assert.equal(net.cuts.inner.length, 3);
+  net.cuts.inner.slice(0, 2).forEach((h, i) => assert.ok(inside(h, sides[i].pts), 'hole ' + i));
+  assert.ok(inside(net.cuts.inner[2], front.pts), 'window');
+  assert.ok(net.marks.length > 10 && net.marks.every((m) => inside(m, front.pts)), 'lettering on the front');
+  assert.deepEqual(nr.warnings, []);
+  const inUp = BoxNet.buildNet({ ...base, style: 'rsc', text: 'X', printSide: 'inside' });
+  assert.match(inUp.warnings.join(' '), /Print Side/);
+  const lid = BoxNet.buildNet({ ...base, style: 'trayLid', text: 'LID', textPanel: 'lid', printSide: 'outside', handHoles: true });
+  assert.equal(lid.nets[0].marks.length, 0); assert.ok(lid.nets[1].marks.length > 0);
+  assert.equal(lid.nets[1].cuts.inner.length, 0, 'no holes in the lid');
+  // On a tray's front wall (its top toward -y in the flat) the text runs right to left, upright once folded out.
+  const tray = BoxNet.buildNet({ ...base, style: 'tray', text: 'AB', textPanel: 'front', printSide: 'outside' }).nets[0];
+  const xs = tray.marks.map((m) => m[0][0]);
+  assert.ok(xs[0] > xs[xs.length - 1]);
+});
+
+test('a tear strip: two perforated lines round the walls, cut by every tool', () => {
+  const nr = BoxNet.buildNet({ ...base, style: 'rsc', tearStrip: true, tearWidth: 12 });
+  const p = nr.nets[0].perfs;
+  assert.equal(p.length, 2); near(p[0][0][1] - p[1][0][1], 12, 1e-9);
+  for (const head of ['pen', 'laser', 'knife', 'endmill']) {
+    const r = prog(head, {}, 'rsc', { tearStrip: true, minCut: head === 'endmill' ? 3.5 : 0 }).res;
+    assert.ok(r.stats.cut > 0);
+  }
+  const laser = prog('laser', {}, 'rsc', { tearStrip: true }).res.gcode;
+  const dashes = lines(laser).filter((l) => / S800$/.test(l)).length;
+  assert.ok(dashes > 50, 'perforation dashes at cut power');
+});
+
+test('lettering: pen and laser draw it, a knife leaves it to the pen first', () => {
+  const extra = { text: 'HI', printSide: 'outside' };
+  const pen = prog('pen', {}, 'rsc', extra).res.gcode, plain = prog('pen').res.gcode;
+  assert.ok(lines(pen).length > lines(plain).length + 6);
+  const k = prog('knife', {}, 'rsc', extra).res;
+  assert.match(k.warnings.join(' '), /can.t letter/);
+  const kp = prog('knife', { penFirst: true }, 'rsc', extra).res;
+  assert.equal(kp.warnings.length, 0);
+  assert.ok(lines(kp.gcode).length > lines(prog('knife', { penFirst: true }).res.gcode).length);
+  const l = prog('laser', {}, 'rsc', extra).res.gcode;
+  assert.ok((l.match(/ S250$/gm) || []).length > (prog('laser').res.gcode.match(/ S250$/gm) || []).length, 'lettering at fold power');
+});
+
+test('shared cuts: nets touching cut their common edges once', () => {
+  const nr = BoxNet.buildNet({ style: 'rsc', length: 100, width: 80, height: 60, thickness: 1.5 });
+  const lay = BoxLayout.layout(nr.nets, { sheetW: 900, sheetH: 800, margin: 10, gap: 0, copies: 4, rotate: '0' });
+  assert.ok(lay.fits);
+  const st = BoxLayout.strokes(nr, lay), opts = { ...OPTS, head: 'laser', cutPasses: 1 };
+  const a = BoxGcode.program(nr, st, opts).stats.cut, b = BoxGcode.program(nr, st, { ...opts, shareCuts: true }).stats.cut;
+  assert.ok(b < a - 100, `${b} vs ${a}`);
+  // Every outline edge is still cut somewhere.
+  const pieces = BoxGcode.shareOutlines(st.outlines);
+  const covered = (p, q) => pieces.some((pc) => pc.pts.some((r, i) => { const s2 = pc.pts[(i + 1) % pc.pts.length]; if (!pc.closed && i === pc.pts.length - 1) return false;
+    const cross = (u, v, w) => Math.abs((v[0] - u[0]) * (w[1] - u[1]) - (v[1] - u[1]) * (w[0] - u[0]));
+    return cross(r, s2, p) < 1e-3 * Math.hypot(s2[0] - r[0], s2[1] - r[1]) + 1e-6 && cross(r, s2, q) < 1e-3 * Math.hypot(s2[0] - r[0], s2[1] - r[1]) + 1e-6; }));
+  st.outlines.forEach((l) => l.forEach((p, i) => { const q = l[(i + 1) % l.length]; const m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2]; assert.ok(covered(m, m), 'edge mid ' + m.join(',')); }));
+});
+
+test('calibration strip: a 40 mm floor plus the allowance, with the formula in the header', () => {
+  const nr = BoxNet.buildNet({ style: 'calibration', thickness: 2, foldAllowance: 1.5 });
+  const floor = nr.nets[0].panels.find((p) => p.name === 'Floor');
+  near(bbox(floor.pts).x1 - bbox(floor.pts).x0, 40 + 3, 1e-9);
+  const lay = BoxLayout.layout(nr.nets, { sheetW: 300, sheetH: 300, margin: 10, gap: 10, copies: 1, rotate: '0' });
+  const g = BoxGcode.program(nr, BoxLayout.strokes(nr, lay), { ...OPTS, head: 'pen' }).gcode;
+  assert.match(g, /^\(New Allowance per Fold = 1\.5 \+ \[40 - M\] \/ 2\)$/m);
+});
+
+test('laser test grid: rows of power, columns of feed, short lines only at their S', () => {
+  const g = BoxGcode.laserTest({ ...OPTS, foldFeed: 1000, laserSpindle: 1, safeZ: -1 });
+  const cuts = lines(g).filter((l) => /^G1 /.test(l));
+  assert.equal(cuts.length, 32);
+  assert.match(g, /^\(Row 8 at Y66: 100% S1000\)$/m); assert.match(g, /^\(Column 4 at X100: F4000\)$/m);
+  assert.match(g, /^M104 Q1 ; Select the laser$/m);
+  lines(g).forEach((l) => { assert.ok(l.length <= 79); if (/^G0 X/.test(l)) assert.match(l, / S0$/); });
+});
+
+test('lettering on the sides stays clear of the hand holes', () => {
+  const net = BoxNet.buildNet({ ...base, style: 'rsc', handHoles: true, text: 'UP', textPanel: 'sides', textSize: 40, printSide: 'outside' }).nets[0];
+  const sides = net.panels.filter((p) => p.role === 'side');
+  assert.ok(net.marks.length > 0);
+  const holes = net.cuts.inner.map(bbox);
+  net.marks.forEach((m) => {
+    assert.ok(sides.some((s) => inside(m, s.pts)), 'on a side wall');
+    const b = bbox(m);
+    holes.forEach((h) => assert.ok(b.y1 < h.y0 || b.y0 > h.y1 || b.x1 < h.x0 || b.x0 > h.x1, 'clear of the hole'));
+  });
 });
