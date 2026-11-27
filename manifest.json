@@ -1,0 +1,28 @@
+{
+  "id": "com.tmuka.folding-box",
+  "name": "Folding Box Maker",
+  "version": "0.1.0",
+  "minAppVersion": "2.0.88",
+  "configUi": "config.html",
+  "icon": "icon.png",
+  "author": "tmuka",
+  "repository": "https://github.com/tmuka/ncsender-plugin-folding-box",
+  "description": "Custom-sized cardboard and paper boxes: a regular slotted carton, a tray with or without a lid, tuck end cartons and a mailer, drawn flat on your sheet and cut with a pen, laser, drag knife or end mill, with the fold lines marked, scored, creased, dashed or grooved.",
+  "category": "gcode-generator",
+  "platforms": {
+    "v2": "2.0.88",
+    "pro-v2": "2.0.149"
+  },
+  "events": [],
+  "permissions": [
+    "gcode.modify"
+  ],
+  "toolMenu": [
+    {
+      "id": "open-config",
+      "label": "Folding Box Maker",
+      "icon": "icon.png",
+      "clientOnly": true
+    }
+  ]
+}
