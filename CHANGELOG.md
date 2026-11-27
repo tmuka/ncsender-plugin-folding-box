@@ -2,7 +2,8 @@
 
 ## Unreleased
 
-- The folded view animates (folds up, turns round), on by default, with a play/pause button.
+- The 3D Preview (was Folded) animates (folds up, turns round), on by default, with a play/pause button; a pillow box
+  closes into its shape and dividers stand up into their grid.
 - Sheet Size: Auto shows the sheet the nets need, nested within the machine's travel and an optional stock size, and
   warns when it's bigger than either.
 - First version: regular slotted carton, tray, tray with lid, reverse and straight tuck end, mailer.

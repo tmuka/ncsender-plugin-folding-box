@@ -102,7 +102,7 @@
         <div class="fb-legend"><span><i></i>Cut</span><span><i class="fold"></i><span id="fb-legend-fold">Fold</span></span><span><i class="flat"></i>Fold flat</span><span><i class="perf"></i>Perforation</span><span>Tabs shaded</span><span>X0 Y0 at the front left</span></div>
       </div>
       <div class="fb-view">
-        <div class="fb-view-title">Folded</div>
+        <div class="fb-view-title">3D Preview</div>
         <svg id="fb-folded" viewBox="0 0 100 70" preserveAspectRatio="xMidYMid meet"></svg>
         <div class="fb-sliders">
           <button type="button" class="fb-play" id="fb-play" aria-label="Pause" title="Pause the animation"><svg viewBox="0 0 16 16"><path id="fb-play-icon" d="M4 2h3v12H4zM9 2h3v12H9z"/></svg></button>
@@ -341,7 +341,7 @@
       <h3>1. Measure and choose</h3>
       <ul><li>Pick a <b>Style</b>, and give the <b>Inside</b> size (what goes in it) or the <b>Outside</b> size. <i>Size the box from what goes in it</i> adds room around an item.</li>
         <li>Pick the <b>Material</b> or type its <b>Thickness</b>. Each fold makes the panels on its outside about one thickness wider: that's <b>Allowance per Fold</b>.</li>
-        <li>The <b>Folded</b> view folds the box up and turns it round. The round button pauses or plays it; moving <b>Fold</b> or <b>Turn</b> by hand pauses it there.</li>
+        <li>The <b>3D Preview</b> folds the box up and turns it round (a pillow box closes, dividers stand up). The round button pauses or plays it; moving <b>Fold</b> or <b>Turn</b> by hand pauses it there.</li>
         <li><b>Tape</b> joins the last wall to the first with tape; a <b>Glue Tab</b> is a strip glued inside the first wall, as factory boxes have.</li></ul>
       <h3>2. Fold lines and tools</h3>
       <ul><li><b>Pen</b>: draws every line (cut them by hand), or marks the folds, dashes them, or <b>creases</b> them with a round tip (an embossing stylus in the pen holder, or a creasing wheel).</li>
@@ -11366,32 +11366,35 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
   function drawFolded(c) {
     var svg = $('fb-folded'); svg.innerHTML = '';
     if (!c.net) return;
-    if (c.net.noFold) {
-      svg.setAttribute('viewBox', '0 0 100 40');
-      var t = el('text', { x: 50, y: 20, 'text-anchor': 'middle', 'dominant-baseline': 'middle', class: 'fb-label', 'font-size': 4 }, svg);
-      t.textContent = c.net.style === 'pillow' ? 'A pillow box flexes closed: no folded view' : 'Dividers slot together: no folded view';
-      return;
-    }
     var prog = Number($('fb-fold-pct').value) / 100, yaw = Number($('fb-turn').value) * Math.PI / 180, pitch = 28 * Math.PI / 180;
     var upY = c.net.style === 'rsc' || /Tuck/.test(c.net.style);
     var faces = [], shift = 0;
-    c.net.nets.forEach(function (net) {
-      var polys = BoxNet.fold(net, prog), all = [].concat.apply([], polys);
+    // Each group: polygons in X, Y (up), Z. A folding net comes from BoxNet.fold; a pillow box
+    // and dividers don't fold flat panels, so they're modelled as they look put together.
+    var groups = c.net.noFold ? [solidOf(c.net, prog)] : c.net.nets.map(function (net) {
+      var polys = BoxNet.fold(net, prog);
+      // Up is the box's height: y for the cartons (the front panel lies flat), z for trays.
+      return { polys: polys.map(function (poly) { return poly.map(function (p) { return upY ? [p[0], p[1], p[2]] : [p[0], p[2], p[1]]; }); }),
+        names: net.panels.map(function (pn) { return pn.name; }) };
+    });
+    groups.forEach(function (g) {
+      var all = [].concat.apply([], g.polys);
       var cx = mid(all, 0), cy = mid(all, 1), cz = mid(all, 2), span = 0;
-      polys.forEach(function (poly, i) {
+      g.polys.forEach(function (poly, i) {
         var pts = poly.map(function (p) {
-          // Up is the box's height: y for the cartons (the front panel lies flat), z for trays.
-          var X = p[0] - cx, Y = upY ? p[1] - cy : p[2] - cz, Z = upY ? p[2] - cz : p[1] - cy;
+          var X = p[0] - cx, Y = p[1] - cy, Z = p[2] - cz;
           var x1 = X * Math.cos(yaw) - Z * Math.sin(yaw), z1 = X * Math.sin(yaw) + Z * Math.cos(yaw);
           var y2 = Y * Math.cos(pitch) - z1 * Math.sin(pitch), z2 = Y * Math.sin(pitch) + z1 * Math.cos(pitch);
           span = Math.max(span, Math.abs(x1));
           return [x1 + shift, -y2, z2];
         });
-        faces.push({ pts: pts, depth: pts.reduce(function (s, p) { return s + p[2]; }, 0) / pts.length, name: net.panels[i].name });
+        faces.push({ pts: pts, depth: pts.reduce(function (s, p) { return s + p[2]; }, 0) / pts.length, name: g.names[i], lit: g.lit ? lightOf(pts) : null });
       });
       shift += span * 2.4;
     });
-    faces.sort(function (a, b) { return a.depth - b.depth; });
+    // Flat panels read the same either way round; the pillow's curved faces need the order the
+    // other way, or its top shows from inside like a bowl.
+    faces.sort(function (a, b) { return a.name === 'mesh' ? b.depth - a.depth : a.depth - b.depth; });
     var xs = [], ys = [];
     faces.forEach(function (f) { f.pts.forEach(function (p) { xs.push(p[0]); ys.push(p[1]); }); });
     var x0 = Math.min.apply(null, xs), x1 = Math.max.apply(null, xs), y0 = Math.min.apply(null, ys), y1 = Math.max.apply(null, ys);
@@ -11406,11 +11409,58 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     var pad = Math.max(x1 - x0, y1 - y0) * 0.06;
     svg.setAttribute('viewBox', [x0 - pad, y0 - pad, x1 - x0 + 2 * pad, y1 - y0 + 2 * pad].join(' '));
     faces.forEach(function (f) {
-      var tab = /tab|Glue/i.test(f.name), shade = Math.round(150 + 60 * Math.max(-1, Math.min(1, f.depth / (pad * 8 + 1))));
+      var tab = /tab|Glue/i.test(f.name), shade = f.lit != null ? Math.round(110 + 100 * f.lit) : Math.round(150 + 60 * Math.max(-1, Math.min(1, f.depth / (pad * 8 + 1))));
       el('path', { d: 'M' + f.pts.map(function (p) { return p[0].toFixed(2) + ' ' + p[1].toFixed(2); }).join(' L') + ' Z',
-        fill: tab ? 'rgba(224,168,74,0.85)' : 'rgba(' + (shade + 30) + ',' + (shade) + ',' + (shade - 50) + ',0.92)',
-        stroke: 'rgba(60,45,25,0.9)', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' }, svg);
+        fill: tab ? 'rgba(224,168,74,0.85)' : 'rgba(' + (shade + 30) + ',' + (shade) + ',' + (shade - 50) + (f.lit != null ? ',1)' : ',0.92)'),
+        stroke: f.lit != null && f.name === 'mesh' ? 'rgba(' + (shade + 30) + ',' + (shade) + ',' + (shade - 50) + ',1)' : 'rgba(60,45,25,0.9)', 'stroke-width': 1, 'vector-effect': 'non-scaling-stroke', 'stroke-linejoin': 'round' }, svg);
     });
+  }
+  // A pillow box and dividers, put together (prog 0 to 1 closes the pillow or stands the strips up).
+  function solidOf(net, prog) {
+    var o = net.inputs, polys = [], names = [];
+    if (net.style === 'pillow') {
+      // Length along X, the bulge up (Y), the width across (Z). The curved ends close the body
+      // to a pinched edge; the middle bulges to about Height.
+      var L = o.length, W = o.width, H = o.height, n = 14, m = 16;
+      var at = function (u, v, side) {
+        var s = 4 * u * (1 - u), a = H / 2 * s * prog;   // the curved ends reach out as they fold in
+        var X = -a + (L + 2 * a) * v - L / 2, bulge = Math.sin(Math.PI * u) * Math.pow(Math.sin(Math.PI * v), 0.45);
+        var Z = (u - 0.5) * W * (1 - 0.18 * prog * Math.sin(Math.PI * v)), Y = side * H / 2 * bulge * prog;
+        return [X, Y, Z];
+      };
+      [1, -1].forEach(function (side) {
+        for (var i = 0; i < n; i++) for (var j = 0; j < m; j++) {
+          polys.push([at(i / n, j / m, side), at((i + 1) / n, j / m, side), at((i + 1) / n, (j + 1) / m, side), at(i / n, (j + 1) / m, side)]);
+          names.push('mesh');
+        }
+      });
+      return { polys: polys, names: names, lit: true };
+    }
+    // Dividers: long strips along X at each row line, short ones along Z at each column line,
+    // each cut into the pieces between crossings so they sort in front of and behind each other.
+    var Ld = o.length - 1, Wd = o.width - 1, h = o.height - 1, th = prog * Math.PI / 2;
+    var xs = [], zs = [], k;
+    for (k = 1; k < o.cols; k++) xs.push(Ld * k / o.cols - Ld / 2);
+    for (k = 1; k < o.rows; k++) zs.push(Wd * k / o.rows - Wd / 2);
+    var up = h * Math.sin(th), lean = h * Math.cos(th);
+    var cuts = function (a, b, at) { return [a].concat(at, [b]); };
+    zs.forEach(function (z) {
+      var e = cuts(-Ld / 2, Ld / 2, xs);
+      for (var i = 0; i + 1 < e.length; i++) { polys.push([[e[i], 0, z], [e[i + 1], 0, z], [e[i + 1], up, z + lean], [e[i], up, z + lean]]); names.push('Long divider'); }
+    });
+    xs.forEach(function (x) {
+      var e = cuts(-Wd / 2, Wd / 2, zs);
+      for (var i = 0; i + 1 < e.length; i++) { polys.push([[x, 0, e[i]], [x, 0, e[i + 1]], [x + lean, up, e[i + 1]], [x + lean, up, e[i]]]); names.push('Short divider'); }
+    });
+    return { polys: polys, names: names, lit: true };
+  }
+  // How lit a face is (0 to 1) from its turned normal, light from above and in front.
+  function lightOf(pts) {
+    var a = pts[0], b = pts[1], c = pts[pts.length - 1];
+    var u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    var nx = u[1] * v[2] - u[2] * v[1], ny = u[2] * v[0] - u[0] * v[2], nz = u[0] * v[1] - u[1] * v[0], len = Math.hypot(nx, ny, nz) || 1;
+    var d = Math.abs((nx * 0.3 - ny * 0.6 - nz * 0.75) / len);   // either side lit alike
+    return Math.max(0, Math.min(1, d));
   }
   function mid(pts, k) { var a = Infinity, b = -Infinity; pts.forEach(function (p) { a = Math.min(a, p[k]); b = Math.max(b, p[k]); }); return (a + b) / 2; }
 
@@ -11736,7 +11786,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     anim.phase = (anim.phase + dt) % cycle;
     $('fb-fold-pct').value = Math.round(foldAt(anim.phase) * 1000) / 10;
     $('fb-turn').value = (Number($('fb-turn').value) + dt * TURN_PER_MS) % 360;
-    if (state.lastC && state.lastC.net && !state.lastC.net.noFold) drawFolded(state.lastC);
+    if (state.lastC && state.lastC.net) drawFolded(state.lastC);
   }
 
   function wire() {
