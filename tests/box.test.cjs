@@ -264,7 +264,7 @@ test('end mill: dashed folds stay apart (gaps wider than the bit) and step down 
   });
   const dashesOnly = strokes.filter((st) => st.moves.length >= 1 && st.moves.every((p) => Math.hypot(p[0] - st.start[0], p[1] - st.start[1]) < 6.01));
   assert.ok(dashesOnly.length > 10);
-  assert.ok(dashesOnly.every((st) => st.moves.length === 2), 'each dash cut in two passes, there and back');
+  assert.ok(dashesOnly.every((st) => { const e = st.moves[st.moves.length - 1]; return st.moves.length >= 2 && Math.hypot(e[0] - st.start[0], e[1] - st.start[1]) < 1e-6; }), 'each dash cut in two passes, there and back');
   for (let i = 0; i + 1 < dashesOnly.length; i++) {
     const a = dashesOnly[i], b = dashesOnly[i + 1];
     const ends = [a.start].concat(a.moves), next = [b.start].concat(b.moves);
@@ -490,4 +490,70 @@ test('config.html carries every lib file (a missing one fails silently in the di
   fs.readdirSync(path.join(__dirname, '..', 'lib')).filter((f) => f.endsWith('.cjs')).forEach((f) => {
     assert.ok(html.includes('/* BEGIN lib/' + f + ' */'), f + ' is not inlined');
   });
+});
+
+
+// ----- from the second review -----
+
+test('dashed creases on a pillow box stay dashed along the curve', () => {
+  // Runs of cutting moves between rapids: only the outline (once a pass) may be longer than a dash.
+  const runs = (g) => {
+    const out = []; let at = null, len = 0;
+    lines(g).forEach((l) => {
+      const m = /^G0 X(-?[\d.]+) Y(-?[\d.]+)/.exec(l);
+      if (m) { if (len > 0) out.push(len); at = [+m[1], +m[2]]; len = 0; return; }
+      const q = /^G1 X(-?[\d.]+) Y(-?[\d.]+)/.exec(l);
+      if (q && at) { len += Math.hypot(+q[1] - at[0], +q[2] - at[1]); at = [+q[1], +q[2]]; }
+    });
+    if (len > 0) out.push(len);
+    return out;
+  };
+  const pil = { length: 150, width: 60, height: 40, thickness: 1 };
+  const laser = runs(prog('laser', { foldMethod: 'dashed', dash: 4, gap: 2, cutPasses: 1 }, 'pillow', pil).res.gcode);
+  assert.equal(laser.filter((x) => x > 4 + 0.01).length, 1, 'only the outline is longer than a dash');
+  assert.ok(laser.length > 40);
+  const pen = runs(prog('pen', { foldMethod: 'dashed', dash: 4, gap: 2 }, 'pillow', pil).res.gcode);
+  assert.equal(pen.filter((x) => x > 4 + 0.01).length, 1);
+  const d = BoxGcode.dashesPoly([[0, 0], [3, 0], [6, 0], [9, 0], [12, 0], [15, 0]], 4, 2);
+  assert.ok(d.length >= 2 && d.every((p) => Math.hypot(p[p.length - 1][0] - p[0][0], p[p.length - 1][1] - p[0][1]) <= 4 + 1e-9));
+  assert.equal(BoxGcode.chainSegs([[[0, 0], [1, 0]], [[1, 0], [2, 1]], [[2, 1], [3, 1]]]).length, 1);
+});
+
+test('extras keep apart: tear strip, hand holes, window and lettering', () => {
+  const nr = BoxNet.buildNet({ ...base, style: 'rsc', length: 300, width: 200, height: 200, handHoles: true, tearStrip: true, window: true, text: 'FRAGILE', textPanel: 'all', printSide: 'outside' });
+  const net = nr.nets[0], perfY = net.perfs.map((p) => p[0][1]);
+  assert.deepEqual(nr.warnings, []);
+  net.cuts.inner.forEach((h) => { const b = bbox(h); perfY.forEach((y) => assert.ok(y > b.y1 || y < b.y0, 'a perforation crosses an opening')); });
+  net.marks.forEach((m) => { const b = bbox(m); net.cuts.inner.forEach((h) => { const c = bbox(h); assert.ok(b.y1 < c.y0 || b.y0 > c.y1 || b.x1 < c.x0 || b.x0 > c.x1, 'lettering in an opening'); });
+    perfY.forEach((y) => assert.ok(y > b.y1 || y < b.y0, 'lettering on a perforation')); });
+});
+
+test('lettering never taller than its wall', () => {
+  const nr = BoxNet.buildNet({ style: 'tray', length: 200, width: 150, height: 30, thickness: 1.5, text: 'BIG', textSize: 60, printSide: 'outside' });
+  const front = nr.nets[0].panels.find((p) => p.role === 'front');
+  assert.ok(nr.nets[0].marks.every((m) => inside(m, front.pts)));
+  assert.match(nr.warnings.join(' '), /smaller than asked/);
+});
+
+test('mailer openings go through both layers of its double walls', () => {
+  const net = BoxNet.buildNet({ ...base, style: 'mailer', length: 250, width: 200, height: 100, handHoles: true, window: true }).nets[0];
+  const extra = 6;   // the locking-tab slots
+  assert.equal(net.cuts.inner.length, extra + 3 * 2);
+  ['Left inside', 'Right inside', 'Front inside'].forEach((n) => {
+    const p = net.panels.find((q) => q.name === n);
+    assert.ok(net.cuts.inner.some((h) => h.length > 4 && inside(h, p.pts)), n);
+  });
+});
+
+test('tuck lids letter right way up from the front, and the bottom isn\'t lettered', () => {
+  for (const style of ['reverseTuck', 'straightTuck']) {
+    const net = BoxNet.buildNet({ ...base, style, text: 'AB', textPanel: 'lid', printSide: 'outside' }).nets[0];
+    const lids = net.panels.filter((p) => p.role === 'lid');
+    assert.equal(lids.length, 1, style);
+    assert.ok(net.marks.length > 0 && net.marks.every((m) => inside(m, lids[0].pts)));
+    // The lid is above the back panel in the flat; its lettering's up points back down toward the hinge (-y).
+    const ys = net.marks.map((m) => m[0][1]), A = net.marks[0];
+    assert.ok(lids[0].up[1] < 0, 'up toward the hinge');
+    assert.ok(ys.length > 0 && A.length > 0);
+  }
 });

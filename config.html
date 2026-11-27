@@ -165,9 +165,9 @@
             <div class="fb-field" data-joint="glue"><label for="fb-tabWidth">Tab Width</label><input class="fb-input" id="fb-tabWidth" data-unit="length" placeholder="auto"></div>
           </div>
           <p class="fb-hint" id="fb-style-hint"></p>
-          <details id="fb-item-box">
-            <summary class="fb-hint" style="cursor:pointer">Size the box from what goes in it</summary>
-            <div class="fb-row" style="margin-top:8px">
+          <button type="button" class="fb-btn fb-btn-quiet fb-btn-small" id="fb-item-toggle" style="align-self:flex-start">Size the box from what goes in it</button>
+          <div id="fb-item-box" hidden>
+            <div class="fb-row">
               <div class="fb-field"><label for="fb-itemL">Item Length</label><input class="fb-input" id="fb-itemL" data-unit="length"></div>
               <div class="fb-field"><label for="fb-itemW">Item Width</label><input class="fb-input" id="fb-itemW" data-unit="length"></div>
               <div class="fb-field"><label for="fb-itemH">Item Height</label><input class="fb-input" id="fb-itemH" data-unit="length"></div>
@@ -176,7 +176,7 @@
               <div class="fb-field"><label for="fb-padding">Room Around It</label><input class="fb-input" id="fb-padding" data-unit="length"></div>
               <button type="button" class="fb-btn fb-btn-quiet fb-btn-small" id="fb-from-item" style="align-self:flex-end">Use as the inside size</button>
             </div>
-          </details>
+          </div>
         </div>
         <div class="fb-card" data-style="rsc hsc fol tray trayLid reverseTuck straightTuck mailer snapLock pillow">
           <h3>Extras</h3>
@@ -9744,7 +9744,8 @@ var BoxNet = (function () {
     return o;
   }
   function outsideAdds(style, t) {
-    if (style === 'rsc' || style === 'fol') return { L: 2 * t, W: 2 * t, H: 4 * t };
+    if (style === 'rsc') return { L: 2 * t, W: 2 * t, H: 4 * t };
+    if (style === 'fol') return { L: 2 * t, W: 2 * t, H: 6 * t };
     if (style === 'hsc') return { L: 2 * t, W: 2 * t, H: 2 * t };
     if (style === 'pillow' || style === 'dividers' || style === 'calibration') return { L: 0, W: 0, H: 0 };
     if (style === 'mailer') return { L: 4 * t, W: 4 * t, H: 2 * t };
@@ -9769,8 +9770,10 @@ var BoxNet = (function () {
     }
     for (i = 0; i < 4; i++) {
       var x0 = xs[i] + s / 2, x1 = xs[i + 1] - s / 2, long = i % 2 === 0, fh = long ? FL : F;
-      panels.push({ name: (long ? 'Outer' : 'Inner') + ' flap', pts: rect(x0, bottom - fh, x1, bottom), parent: i, angle: long ? 89 : 90 });
-      if (kind !== 'hsc') panels.push({ name: (long ? 'Outer' : 'Inner') + ' flap', pts: rect(x0, bottom + Hb, x1, bottom + Hb + fh), parent: i, angle: long ? 89 : 90 });
+      // The long flaps fold last (a hair short of square in the view); full overlap ones one over the other.
+      var ang = !long ? 90 : kind === 'fol' ? (i === 0 ? 88 : 89) : 89;
+      panels.push({ name: (long ? 'Outer' : 'Inner') + ' flap', pts: rect(x0, bottom - fh, x1, bottom), parent: i, angle: ang });
+      if (kind !== 'hsc') panels.push({ name: (long ? 'Outer' : 'Inner') + ' flap', pts: rect(x0, bottom + Hb, x1, bottom + Hb + fh), parent: i, angle: ang });
     }
     if (o.joint === 'glue') panels.push({ name: 'Glue tab', pts: tabPoly(0, bottom, bottom + Hb, o.tabWidth, o.tabTaper, -1), parent: 0, angle: 90 });
     return { panels: panels, extraCuts: [], body: { x0: 0, x1: xs[4], y0: bottom, y1: bottom + Hb } };
@@ -9819,7 +9822,7 @@ var BoxNet = (function () {
     addClosure(panels, 2, xs[2], xs[3], y1, 1, C, tk, t, o.lockSlits, o.minCut);
     // Bottom: on the front (reverse tuck) or the back (straight tuck).
     var bi = reverse ? 0 : 2;
-    addClosure(panels, bi, xs[bi], xs[bi + 1], y0, -1, C, tk, t, o.lockSlits, o.minCut);
+    addClosure(panels, bi, xs[bi], xs[bi + 1], y0, -1, C, tk, t, o.lockSlits, o.minCut, 'bottom');
     [1, 3].forEach(function (k) {
       panels.push({ name: 'Dust flap', pts: dustPoly(xs[k] + s / 2, xs[k + 1] - s / 2, y1, 1, dust), parent: k, angle: 90 });
       panels.push({ name: 'Dust flap', pts: dustPoly(xs[k] + s / 2, xs[k + 1] - s / 2, y0, -1, dust), parent: k, angle: 90 });
@@ -9830,10 +9833,11 @@ var BoxNet = (function () {
   // A closure panel and its tuck flap. With lock slits the tuck's hinge is
   // shorter than its shoulders: the slits at each end of the fold catch the
   // dust flaps, so the tuck clicks shut (a friction lock).
-  function addClosure(panels, parent, x0, x1, y, dir, C, tk, t, locks, minCut) {
+  function addClosure(panels, parent, x0, x1, y, dir, C, tk, t, locks, minCut, role) {
     var idx = panels.length, e = Math.max(t, 0.5), ch = Math.max(0, Math.min(tk * 0.45, (x1 - x0 - 2 * e) / 2 - 1));
     if (x1 - x0 - 2 * e < 3) throw new Error('The box is too narrow for its tuck flaps at this thickness');
-    panels.push({ name: 'Closure', pts: ccw([[x0, y], [x1, y], [x1, y + dir * C], [x0, y + dir * C]]), parent: parent, angle: 90, role: 'lid', up: [0, dir] });
+    // Its lettering reads from the front: its top toward the hinge (the back).
+    panels.push({ name: 'Closure', pts: ccw([[x0, y], [x1, y], [x1, y + dir * C], [x0, y + dir * C]]), parent: parent, angle: 90, role: role || 'lid', up: [0, -dir] });
     // An end mill opens the slit as wide as it cuts.
     var yt = y + dir * C, L = locks ? Math.max(2, Math.min(6, (x1 - x0) * 0.08), minCut || 0) : 0, d = locks ? Math.max(Math.min(Math.max(t, 0.6), tk * 0.25), minCut || 0) : 0;
     var room = L > 0 && x1 - x0 - 2 * e - 2 * L > 4 && d < tk * 0.6;
@@ -9986,56 +9990,100 @@ var BoxNet = (function () {
     cs.forEach(function (c) { for (var i = 0; i <= 4; i++) { var th = (c[2] + 90 * i / 4) * Math.PI / 180; pts.push(f.at(c[0] + r * Math.cos(th), c[1] + r * Math.sin(th))); } });
     return ccw(pts);
   }
+  // Mirrored across a line (a fold), for an opening through a wall folded double.
+  function mirror(p, a, b) {
+    var dx = b[0] - a[0], dy = b[1] - a[1], L2 = dx * dx + dy * dy, u = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / L2;
+    var fx = a[0] + u * dx, fy = a[1] + u * dy;
+    return [2 * fx - p[0], 2 * fy - p[1]];
+  }
+  // The extras, in order so they don't collide: a tear strip near the top of
+  // the walls, hand holes below it, a window below that, then lettering in the
+  // biggest clear band of its wall. On a double wall (the mailer's) openings go
+  // through both layers.
   function decorate(net, o, style, isLid) {
     var t = o.thickness, edge = 2 * t + 5, warn = [];
     net.marks = []; net.perfs = []; net.warnings = warn;
     // A tray's lid: lettering on its top only.
     var byRole = function (r) { return net.panels.filter(function (p) { return p.role === r && (!isLid || r === 'lid'); }); };
     if (isLid) o = Object.assign({}, o, { handHoles: false, window: false, tearStrip: false, text: o.textPanel === 'lid' ? o.text : '' });
+    var busy = {};   // panel index -> [[u0, u1]] taken
+    var take = function (p, a, b) { var i = net.panels.indexOf(p); (busy[i] = busy[i] || []).push([a, b]); };
+    var through = function (p, loop) {
+      net.cuts.inner.push(loop);
+      var pi = net.panels.indexOf(p);
+      net.panels.forEach(function (c, ci) {
+        if (c.parent !== pi || c.angle < 170) return;
+        var h = net.hinges.filter(function (hg) { return hg.panels.indexOf(pi) >= 0 && hg.panels.indexOf(ci) >= 0; })[0];
+        if (!h) return;
+        var m = ccw(loop.map(function (q) { return mirror(q, h.a, h.b); }));
+        var f = frame(c), ok = m.every(function (q) {
+          var V = q[0] * f.v[0] + q[1] * f.v[1], U = q[0] * f.u[0] + q[1] * f.u[1];
+          return V > f.v0 + 1 && V < f.v1 - 1 && U > f.u0 + 1 && U < f.u1 - 1;
+        });
+        if (ok) net.cuts.inner.push(m); else warn.push('An opening doesn\u2019t fit the ' + c.name.toLowerCase() + ' layer');
+      });
+    };
+    // Tear strip: two perforated lines round the walls, near the top.
+    var tear = null;
+    if (o.tearStrip && (style === 'rsc' || style === 'hsc' || style === 'fol')) {
+      var body = byRole('front').concat(byRole('side'), byRole('back'));
+      var x0 = Math.min.apply(null, body.map(function (p) { return frame(p).v0; })), x1 = Math.max.apply(null, body.map(function (p) { return frame(p).v1; }));
+      var top = Math.max.apply(null, body.map(function (p) { return frame(p).u1; })), bot = Math.min.apply(null, body.map(function (p) { return frame(p).u0; }));
+      var Hb = top - bot, tw = o.tearWidth > 0 ? o.tearWidth : Math.min(15, Hb / 5), tp = o.tearPos > 0 ? o.tearPos : Math.max(edge, Math.min(20, Hb * 0.12));
+      if (tp + tw > Hb - 3 * edge || tp < edge) warn.push('The tear strip doesn\u2019t fit the walls');
+      else {
+        net.perfs.push([[x0, top - tp], [x1, top - tp]], [[x0, top - tp - tw], [x1, top - tp - tw]]);
+        tear = [top - tp - tw - 2, top - tp + 2];
+        body.forEach(function (p) { take(p, tear[0], tear[1]); });
+      }
+    } else if (o.tearStrip) warn.push('Tear strips are for slotted cartons');
+    var below = function (f) { return tear ? Math.min(f.u1, tear[0]) : f.u1; };
     if (o.handHoles) {
       var sides = byRole('side');
       if (!sides.length) warn.push('This style has no side walls for hand holes');
       sides.forEach(function (p) {
-        var f = frame(p), wv = f.v1 - f.v0, hu = f.u1 - f.u0;
-        var w = o.handHoleW > 0 ? o.handHoleW : Math.min(90, wv * 0.55), h = o.handHoleH > 0 ? o.handHoleH : Math.min(28, hu * 0.2);
-        var cu = f.u0 + hu * 0.75;
-        if (w > wv - 2 * edge || cu + h / 2 > f.u1 - edge || h < 8) { warn.push('The hand holes don\u2019t fit the side walls'); return; }
-        net.cuts.inner.push(stadium(f, (f.v0 + f.v1) / 2, cu, w, h));
+        var f = frame(p), wv = f.v1 - f.v0, room = below(f) - f.u0;
+        var w = o.handHoleW > 0 ? o.handHoleW : Math.min(90, wv * 0.55), h = o.handHoleH > 0 ? o.handHoleH : Math.min(28, (f.u1 - f.u0) * 0.2);
+        // High on the wall (a quarter down), or just under the tear strip.
+        var cu = tear ? below(f) - edge - h / 2 : f.u0 + (f.u1 - f.u0) * 0.75;
+        if (w > wv - 2 * edge || cu + h / 2 > below(f) - edge + 1e-9 || cu - h / 2 < f.u0 + edge || h < 8 || room < h + 2 * edge) { warn.push('The hand holes don\u2019t fit the side walls'); return; }
+        through(p, stadium(f, (f.v0 + f.v1) / 2, cu, w, h));
+        take(p, cu - h / 2 - 2, cu + h / 2 + 2);
       });
     }
     if (o.window) {
       var front = byRole('front')[0];
       if (!front) warn.push('This style has no front wall for a window');
       else {
-        var fr = frame(front), wv2 = fr.v1 - fr.v0, hu2 = fr.u1 - fr.u0;
+        var fr = frame(front), wv2 = fr.v1 - fr.v0, hu2 = below(fr) - fr.u0;
         var ww = o.windowW > 0 ? o.windowW : wv2 * 0.6, wh = o.windowH > 0 ? o.windowH : hu2 * 0.5;
         if (ww > wv2 - 2 * edge || wh > hu2 - 2 * edge) warn.push('The window doesn\u2019t fit the front wall');
-        else net.cuts.inner.push(roundRect(fr, (fr.v0 + fr.v1) / 2, (fr.u0 + fr.u1) / 2, ww, wh, Math.min(5, ww / 6, wh / 6)));
+        else {
+          // In the upper part of the room below the tear strip, so lettering fits under it.
+          var cu2 = Math.min(fr.u0 + hu2 * 0.6, below(fr) - edge - wh / 2);
+          through(front, roundRect(fr, (fr.v0 + fr.v1) / 2, cu2, ww, wh, Math.min(5, ww / 6, wh / 6)));
+          take(front, cu2 - wh / 2 - 2, cu2 + wh / 2 + 2);
+        }
       }
     }
-    if (o.tearStrip && (style === 'rsc' || style === 'hsc' || style === 'fol')) {
-      var body = byRole('front').concat(byRole('side'), byRole('back'));
-      var x0 = Math.min.apply(null, body.map(function (p) { return frame(p).v0; })), x1 = Math.max.apply(null, body.map(function (p) { return frame(p).v1; }));
-      var top = Math.max.apply(null, body.map(function (p) { return frame(p).u1; })), bot = Math.min.apply(null, body.map(function (p) { return frame(p).u0; }));
-      var Hb = top - bot, tw = o.tearWidth > 0 ? o.tearWidth : Math.min(15, Hb / 5), tp = o.tearPos > 0 ? o.tearPos : Hb * 0.25;
-      if (tp + tw > Hb - edge || tp < edge) warn.push('The tear strip doesn\u2019t fit the walls');
-      else { net.perfs.push([[x0, top - tp], [x1, top - tp]], [[x0, top - tp - tw], [x1, top - tp - tw]]); }
-    } else if (o.tearStrip) warn.push('Tear strips are for slotted cartons');
     if (o.text) {
       var roles = o.textPanel === 'all' ? ['front', 'back', 'side'] : o.textPanel === 'sides' ? ['side'] : [o.textPanel];
       var targets = net.panels.filter(function (p) { return roles.indexOf(p.role) >= 0 && (!isLid || p.role === 'lid'); });
       if (!targets.length && !(style === 'trayLid' && o.textPanel === 'lid')) warn.push('This style has no ' + (o.textPanel === 'all' ? 'walls' : o.textPanel + ' panel') + ' for the lettering');
       targets.forEach(function (p) {
-        var f = frame(p), wv = f.v1 - f.v0, hu = f.u1 - f.u0, n = o.text.length;
-        var h = o.textSize > 0 ? o.textSize : Math.min(hu * 0.2, 25);
+        var f = frame(p), wv = f.v1 - f.v0, pad = Math.max(2, t + 1);
+        // The biggest clear band of the wall.
+        var taken = (busy[net.panels.indexOf(p)] || []).slice().sort(function (a, b) { return a[0] - b[0]; });
+        var at = f.u0 + pad, best = [0, 0];
+        taken.concat([[f.u1 - pad, Infinity]]).forEach(function (b) { if (b[0] - at > best[1] - best[0]) best = [at, b[0]]; at = Math.max(at, b[1]); });
+        var room = best[1] - best[0];
+        var h = o.textSize > 0 ? o.textSize : Math.min(room * 0.6, (f.u1 - f.u0) * 0.2, 25);
+        if (h > room * 0.85) { h = room * 0.85; if (o.textSize > 0) warn.push('The lettering is smaller than asked: it\u2019s fitted between the other things on its wall'); }
         var w = textW(o.text, h);
         if (w > wv * 0.85) { h = h * wv * 0.85 / w; w = textW(o.text, h); }
-        if (h < 2.5) { warn.push('The lettering is too long for its panel'); return; }
-        var sv = (f.v0 + f.v1) / 2 - w / 2, su = (f.u0 + f.u1) / 2 - h / 2;
-        // Clear of the hand holes: below them when both are on a side wall.
-        if (o.handHoles && p.role === 'side') su = f.u0 + hu * 0.4 - h / 2;
+        if (h < 2.5) { warn.push('The lettering doesn\u2019t fit its panel'); return; }
+        var sv = (f.v0 + f.v1) / 2 - w / 2, su = (best[0] + best[1]) / 2 - h / 2;
         strokesOf(o.text, h).forEach(function (line) { net.marks.push(line.map(function (q) { return f.at(sv + q[0], su + q[1]); })); });
-        if (n === 0) return;
       });
     }
   }
@@ -10542,6 +10590,59 @@ var BoxGcode = (function () {
     }
     return out;
   }
+  // Fold pieces joined end to end through points where only two meet, so a
+  // curved crease (a pillow box's) is one stroke, dashed along its length.
+  function chainSegs(segs) {
+    var key = function (p) { return Math.round(p[0] * 1000) + ',' + Math.round(p[1] * 1000); };
+    var deg = {}, adj = {}, used = [], out = [];
+    segs.forEach(function (sg, i) { [key(sg[0]), key(sg[1])].forEach(function (k) { deg[k] = (deg[k] || 0) + 1; (adj[k] = adj[k] || []).push(i); }); });
+    var walk = function (i, from) {
+      used[i] = true;
+      var sg = segs[i], pts = key(sg[0]) === from ? [sg[0], sg[1]] : [sg[1], sg[0]];
+      for (var guard = 0; guard < segs.length; guard++) {
+        var k = key(pts[pts.length - 1]);
+        if (deg[k] !== 2) break;
+        var next = adj[k].filter(function (j) { return !used[j]; })[0];
+        if (next === undefined) break;
+        used[next] = true;
+        var n = segs[next];
+        pts.push(key(n[0]) === k ? n[1] : n[0]);
+      }
+      return pts;
+    };
+    // Start at the ends (points where other than two meet), then any loops left.
+    segs.forEach(function (sg, i) {
+      if (used[i]) return;
+      var k0 = key(sg[0]), k1 = key(sg[1]);
+      if (deg[k0] !== 2) out.push(walk(i, k0));
+      else if (deg[k1] !== 2) out.push(walk(i, k1));
+    });
+    segs.forEach(function (sg, i) { if (!used[i]) out.push(walk(i, key(sg[0]))); });
+    return out;
+  }
+  // A polyline split into dashes of `dash` mm with `gap` mm between, starting
+  // and ending on a dash, the gaps spread evenly: [polyline].
+  function dashesPoly(pts, dash, gap) {
+    var cum = [0];
+    for (var i = 1; i < pts.length; i++) cum.push(cum[i - 1] + dist(pts[i - 1], pts[i]));
+    var L = cum[cum.length - 1];
+    if (!(dash > 0) || L <= dash) return [pts];
+    var n = Math.max(1, Math.floor((L + gap) / (dash + gap)));
+    var g = n > 1 ? (L - n * dash) / (n - 1) : 0, d = n > 1 ? dash : L;
+    if (g < 0) { g = 0; d = L / n; }
+    var at = function (s) {
+      for (var k = 1; k < pts.length; k++) if (cum[k] >= s - 1e-9) { var u = (s - cum[k - 1]) / Math.max(1e-12, cum[k] - cum[k - 1]); return [pts[k - 1][0] + (pts[k][0] - pts[k - 1][0]) * u, pts[k - 1][1] + (pts[k][1] - pts[k - 1][1]) * u]; }
+      return pts[pts.length - 1];
+    };
+    var out = [];
+    for (var j = 0; j < n; j++) {
+      var s0 = j * (d + g), s1 = Math.min(L, s0 + d), piece = [at(s0)];
+      for (var k = 1; k < pts.length; k++) if (cum[k] > s0 + 1e-9 && cum[k] < s1 - 1e-9) piece.push(pts[k]);
+      piece.push(at(s1));
+      out.push(piece);
+    }
+    return out;
+  }
   // A line split into dashes: [[a, b], ...] of `dash` mm with `gap` mm between.
   function dashes(a, b, dash, gap) {
     var L = dist(a, b), out = [], s = 0;
@@ -10585,7 +10686,7 @@ var BoxGcode = (function () {
     if (head === 'knife' && o.maxPlunge > 0 && o.maxPlunge < Math.abs(o.cutDepth > 0 ? o.cutDepth : t + 0.2) - 1e-9) {
       warn.push('The knife\u2019s Max plunge (' + r(o.maxPlunge) + ' mm) stops it before it cuts through');
     }
-    var folds = st.folds.map(function (s) { return { pts: s, closed: false, kind: 'fold' }; });
+    var folds = chainSegs(st.folds).map(function (s) { return { pts: s, closed: false, kind: 'fold' }; });
     var inner = st.inner.map(function (l) { return { pts: l, closed: true, kind: 'cut' }; })
       .concat(st.open.map(function (l) { return { pts: l, closed: false, kind: 'cut' }; }));
     var outlines = st.outlines.map(function (l) { return { pts: l, closed: true, kind: 'outline' }; });
@@ -10702,7 +10803,8 @@ var BoxGcode = (function () {
   // each, to find the fold line's power on a scrap of the material.
   function laserTest(o) {
     var powers = [10, 20, 30, 40, 50, 60, 80, 100], f = o.foldFeed > 0 ? o.foldFeed : 1500;
-    var feeds = [Math.round(f / 2), f, Math.round(f * 2), Math.round(f * 4)];
+    var cap = o.rapid > 0 ? o.rapid : Infinity;
+    var feeds = [Math.round(f / 2), f, Math.round(f * 2), Math.round(f * 4)].map(function (v) { return Math.min(v, cap); });
     var x0 = 10, y0 = 10, len = 20, dx = 30, dy = 8;
     var L = [comment('Folding Box Maker: laser test grid for fold lines'), comment('X0 Y0 front left of a scrap, Z0 its top; ' + (powers.length) + ' rows x ' + feeds.length + ' columns'),
       comment('Pick the line that folds cleanly without cutting through'), comment('Laser: never leave it alone while it runs')];
@@ -10717,7 +10819,9 @@ var BoxGcode = (function () {
       });
     });
     L = L.concat(laserEnd(o));
-    return L.join('\n') + '\n';
+    var text = L.join('\n') + '\n';
+    if (text.split('\n').some(function (l) { return l.length > 79 || /[^\x20-\x7e]/.test(l) || /[!?~]/.test(l); })) throw new Error('A line broke the G-code rules');
+    return text;
   }
 
   function assemble(header, start, body, end) { return header.concat(start, body, end).join('\n') + '\n'; }
@@ -10761,7 +10865,7 @@ var BoxGcode = (function () {
     all.forEach(function (s) {
       if (foldsOnly && s.kind !== 'fold' && s.kind !== 'mark') return;
       var z = s.kind === 'fold' && o.foldMethod === 'crease' ? crease : down;
-      var parts = (s.kind === 'fold' && o.foldMethod === 'dashed') || s.kind === 'perf' ? dashes(s.pts[0], s.pts[s.pts.length - 1], o.dash, o.gap) : [s.pts];
+      var parts = (s.kind === 'fold' && o.foldMethod === 'dashed') || s.kind === 'perf' ? dashesPoly(s.pts, o.dash, o.gap) : [s.pts];
       parts.forEach(function (pts) {
         L.push('G0 X' + f3(pts[0][0]) + ' Y' + f3(pts[0][1]));
         L.push('G1 Z' + f3(z) + ' F' + f0(o.penPlunge));
@@ -10810,7 +10914,7 @@ var BoxGcode = (function () {
       var power = low ? o.foldPower : o.cutPower;
       var feed = low ? o.foldFeed : o.cutFeed;
       var passes = Math.max(1, Math.round(low ? o.foldPasses : o.cutPasses));
-      var parts = (s.kind === 'fold' && fm === 'dashed') || s.kind === 'perf' ? dashes(s.pts[0], s.pts[s.pts.length - 1], o.dash, o.gap) : [s.pts];
+      var parts = (s.kind === 'fold' && fm === 'dashed') || s.kind === 'perf' ? dashesPoly(s.pts, o.dash, o.gap) : [s.pts];
       var S = sOf(power, o);
       for (var p = 0; p < passes; p++) {
         if (o.zStep > 0 && !fold) L.push('G0 Z' + f3(z0 - p * o.zStep));
@@ -10832,7 +10936,7 @@ var BoxGcode = (function () {
     if (o.maxPlunge > 0) { cut = Math.max(cut, -o.maxPlunge); score = Math.max(score, -o.maxPlunge); }
     all.forEach(function (s) {
       var z = s.kind === 'fold' ? score : cut;
-      var parts = s.kind === 'perf' ? dashes(s.pts[0], s.pts[s.pts.length - 1], Math.max(o.dash, 6), o.gap) : [s.pts];
+      var parts = s.kind === 'perf' ? dashesPoly(s.pts, Math.max(o.dash, 6), o.gap) : [s.pts];
       parts.forEach(function (pts) {
         L.push('G0 X' + f3(pts[0][0]) + ' Y' + f3(pts[0][1]));
         L.push('G1 Z' + f3(z) + ' F' + f0(o.knifePlunge));
@@ -10891,15 +10995,15 @@ var BoxGcode = (function () {
         // Dashed: each dash is a slot the bit's width, so the gaps are the bit
         // wider (or the slots would join), and cut through in the passes.
         var dashed = fm === 'dashed' || s.kind === 'perf';
-        var parts = dashed ? dashes(s.pts[0], s.pts[s.pts.length - 1], Math.max(0.1, o.dash - 2 * br), o.gap + 2 * br) : [s.pts];
+        var parts = dashed ? dashesPoly(s.pts, Math.max(0.1, o.dash - 2 * br), o.gap + 2 * br) : [s.pts];
         var zs = dashed ? lv : levels(groove, o.passDepth > 0 ? o.passDepth : groove);
         parts.forEach(function (pts) {
-          var a = pts[0], b = pts[pts.length - 1];
-          L.push('G0 X' + f3(a[0]) + ' Y' + f3(a[1]));
+          L.push('G0 X' + f3(pts[0][0]) + ' Y' + f3(pts[0][1]));
+          // Down a pass, along; down the next, back.
           zs.forEach(function (d, k) {
-            var to = k % 2 ? a : b;
+            var run = k % 2 ? pts.slice().reverse().slice(1) : pts.slice(1);
             L.push('G1 Z' + f3(-d) + ' F' + f0(o.plunge));
-            L.push('G1 X' + f3(to[0]) + ' Y' + f3(to[1]) + ' F' + f0(o.feed));
+            run.forEach(function (q, i) { L.push('G1 X' + f3(q[0]) + ' Y' + f3(q[1]) + (i === 0 ? ' F' + f0(o.feed) : '')); });
           });
           L.push('G0 Z' + f3(o.travelZ));
           stats.fold += polyLen(pts);
@@ -10964,7 +11068,7 @@ var BoxGcode = (function () {
     return min;
   }
 
-  return { HEADS: HEADS, FOLDS: FOLDS, FOLD_NAMES: FOLD_NAMES, program: program, laserTest: laserTest, shareOutlines: shareOutlines, comment: comment, dashes: dashes, nearest: nearest,
+  return { HEADS: HEADS, FOLDS: FOLDS, FOLD_NAMES: FOLD_NAMES, program: program, laserTest: laserTest, shareOutlines: shareOutlines, chainSegs: chainSegs, dashesPoly: dashesPoly, comment: comment, dashes: dashes, nearest: nearest,
     offsetLoops: offsetLoops, estimate: estimate, levels: levels };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
@@ -11249,7 +11353,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
       e.hidden = (st && st.split(' ').indexOf(v.style) < 0) || !v[e.getAttribute('data-has')];
     });
     $('fb-legend-fold').textContent = v.printSide === 'outside' ? 'Fold, bends away (mountain)' : 'Fold, bends toward you (valley)';
-    ROOT.querySelectorAll('[data-fold]').forEach(function (e) { e.hidden = e.getAttribute('data-fold') !== fm; });
+    // The dash settings also shape a tear strip's perforations.
+    var perfs = v.tearStrip && ['rsc', 'hsc', 'fol'].indexOf(v.style) >= 0;
+    ROOT.querySelectorAll('[data-fold]').forEach(function (e) { e.hidden = e.getAttribute('data-fold') !== fm && !(perfs && e.getAttribute('data-fold') === 'dashed'); });
     $('fb-foldMethod').closest('.fb-field').hidden = v.head !== 'pen' && !!v.penFirst;
     var penField = ROOT.querySelector('[data-tool="pen"]'), mainField = ROOT.querySelector('[data-tool="main"]');
     penField.hidden = !state.atc || !(v.head === 'pen' || v.penFirst);
@@ -11341,14 +11447,20 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     var btn = $('fb-generate'), v, gcode, name;
     if (kind === 'lasertest') {
       if (state.laser32 === false) { alert('Folding Box Maker: grblHAL laser mode ($32) is off: turn on laser mode in ncSender first.'); return; }
-      v = readAll(); gcode = BoxGcode.laserTest(gcodeOpts(v)); name = 'FoldingBox-laser-test.nc';
+      v = readAll();
+      var grid = placementCheck({ outlines: [[[10, 10], [130, 10], [130, 66], [10, 66]]], inner: [], folds: [] }, v);
+      if (grid.problem) { alert('Folding Box Maker: ' + grid.problem + '.'); return; }
+      try { gcode = BoxGcode.laserTest(gcodeOpts(v)); } catch (e) { alert('Folding Box Maker: ' + e.message); return; }
+      name = 'FoldingBox-laser-test.nc';
     } else if (kind === 'calibration') {
       v = readAll();
       try {
         var cn = BoxNet.buildNet(Object.assign(netInputs(v), { style: 'calibration', handHoles: false, window: false, tearStrip: false, text: '' }));
         var cl = BoxLayout.layout(cn.nets, { sheetW: v.sheetW, sheetH: v.sheetH, margin: v.margin, gap: v.gap, copies: 1, rotate: '0' });
         if (!cl.fits) throw new Error(cl.problem);
-        gcode = BoxGcode.program(cn, BoxLayout.strokes(cn, cl), Object.assign(gcodeOpts(v), { shareCuts: false })).gcode;
+        var cst = BoxLayout.strokes(cn, cl), cp = placementCheck(cst, v);
+        if (cp.problem) throw new Error(cp.problem);
+        gcode = BoxGcode.program(cn, cst, Object.assign(gcodeOpts(v), { shareCuts: false })).gcode;
       } catch (e) { alert('Folding Box Maker: ' + e.message); return; }
       name = 'FoldingBox-calibration-T' + Math.round(v.thickness * 10) / 10 + '-' + v.head + '.nc';
     } else {
@@ -11403,9 +11515,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     } catch (e) { box.textContent = 'Could not read File Manager: ' + e.message; }
   }
   function fillFavs(pick) {
-    $('fb-favs').innerHTML = '<option value="">' + (state.favs.length ? 'Pick a saved box' : 'No saved boxes yet') + '</option>' +
-      state.favs.map(function (x) { var n = String(x.name).replace(/[<&"]/g, ''); return '<option value="' + n + '">' + n + '</option>'; }).join('');
-    $('fb-favs').value = pick || '';
+    var sel = $('fb-favs');
+    sel.innerHTML = '';
+    var add = function (value, text) { var op = document.createElement('option'); op.value = value; op.textContent = text; sel.appendChild(op); };
+    add('', state.favs.length ? 'Pick a saved box' : 'No saved boxes yet');
+    state.favs.forEach(function (x) { add(String(x.name), String(x.name)); });
+    sel.value = pick || '';
   }
 
   // ----- machine info, read only -----
@@ -11512,6 +11627,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     $('fb-textPanel').addEventListener('change', function () { state.v.textPanel = this.value; update(true); });
     $('fb-help-btn').addEventListener('click', function () { $('fb-help').hidden = false; });
     $('fb-help-close').addEventListener('click', function () { $('fb-help').hidden = true; });
+    $('fb-item-toggle').addEventListener('click', function () { $('fb-item-box').hidden = !$('fb-item-box').hidden; });
     $('fb-from-item').addEventListener('click', function () {
       var v = readAll(), pad = v.padding || 0;
       if (!(v.itemL > 0 && v.itemW > 0 && v.itemH > 0)) { alert('Folding Box Maker: give the item\u2019s length, width and height.'); return; }
