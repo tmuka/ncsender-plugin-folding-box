@@ -153,6 +153,11 @@ test('auto sheet: the size the nets need, within the bound, or how much more', (
   assert.ok(over.lay.used > 0.3 && over.lay.used < 1, 'share of the auto sheet: ' + over.lay.used);
   const huge = BoxLayout.autoSheet(nr.nets, o, { w: 100, h: 100 });
   assert.equal(huge.inBound, false); assert.ok(huge.sheetW > 100 || huge.sheetH > 100);
+  // Filling, with a bound smaller than one box: the size one box needs, not a long sheet of them.
+  const fillOver = BoxLayout.autoSheet(nr.nets, { ...o, fill: true }, { w: 100, h: 100 });
+  assert.equal(fillOver.inBound, false);
+  assert.equal(fillOver.lay.placed.length, 1);
+  assert.ok(fillOver.sheetH < 1000, 'sheet ' + fillOver.sheetW + ' x ' + fillOver.sheetH);
   // Fill: as many as fit the bound.
   const fill = BoxLayout.autoSheet(nr.nets, { ...o, fill: true }, { w: 814, h: 1235 });
   assert.ok(fill.inBound && fill.lay.copies > 1 && fill.sheetW <= 814 + 1e-9 && fill.sheetH <= 1235 + 1e-9);

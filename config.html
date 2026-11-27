@@ -10553,8 +10553,9 @@ var BoxLayout = (function () {
     }
     if (best) { best.inBound = true; return best; }
     // Too big for the bound: as wide as the bound allows (or the biggest net) and as long as it takes.
-    var over = run(Math.max(bw || 0, big + 2 * m), 100000);
-    if (!over.fits && opts.fill) over = run(Math.max(bw || 0, big + 2 * m), Math.max(bh || 0, big + 2 * m));
+    // (Filling, one copy: how big a sheet one box needs.)
+    var overOpts = opts.fill ? { fill: false, copies: 1 } : {};
+    var over = layout(nets, Object.assign({}, opts, overOpts, { sheetW: Math.max(bw || 0, big + 2 * m), sheetH: 100000 }));
     var out = over.fits ? sized(over) : { lay: over, sheetW: 0, sheetH: 0 };
     out.inBound = false;
     return out;
@@ -11174,7 +11175,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
   // Checkboxes and the lettering: [id, key].
   var CHECKS = [['fb-lockSlits', 'lockSlits'], ['fb-handHoles', 'handHoles'], ['fb-window', 'window'], ['fb-tearStrip', 'tearStrip'],
     ['fb-shareCuts', 'shareCuts'], ['fb-saveFiles', 'saveFiles'], ['fb-penFirst', 'penFirst'], ['fb-fill', 'fill']];
-  var CHOICES = { style: 'rsc', sizeIs: 'inside', joint: 'tape', head: 'pen', foldMethod: '', material: 'bFlute', rotate: 'auto', sheetMode: 'custom', animate: true, air: 'none', laser: '', penFirst: false, penTool: '', mainTool: '', fill: false,
+  var CHOICES = { style: 'rsc', sizeIs: 'inside', joint: 'tape', head: 'pen', foldMethod: '', material: 'bFlute', rotate: 'auto', sheetMode: 'custom', air: 'none', laser: '', penFirst: false, penTool: '', mainTool: '', fill: false,
     lockSlits: true, handHoles: false, window: false, tearStrip: false, printSide: 'inside', text: '', textPanel: 'front', shareCuts: false, saveFiles: false };
 
   // ----- units -----
@@ -11255,14 +11256,20 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     if (v.sheetMode === 'auto') {
       // Auto: nest within the travel and the stock, then the sheet is what the nets need.
       var bound = sheetBound(v), auto = BoxLayout.autoSheet(out.net.nets, lopts, bound);
+      // Too big for the stock: see whether it fits the travel, so the warning is about the stock, not the machine.
+      if (!auto.inBound && (v.stockW > 0 || v.stockH > 0)) {
+        var inTravel = BoxLayout.autoSheet(out.net.nets, lopts, state.travel ? { w: state.travel.x, h: state.travel.y } : { w: null, h: null });
+        if (inTravel.inBound) auto = inTravel;
+      }
       out.lay = auto.lay; out.auto = auto;
       v.sheetW = auto.sheetW; v.sheetH = auto.sheetH;
       if (!auto.lay.fits) out.problems.push(auto.lay.problem);
-      else if (!auto.inBound) {
+      else {
         var size = dim(auto.sheetW) + ' x ' + dim(auto.sheetH);
         var pastTravel = state.travel && (auto.sheetW > state.travel.x + 0.5 || auto.sheetH > state.travel.y + 0.5);
+        var pastStock = (v.stockW > 0 && auto.sheetW > v.stockW + 0.01) || (v.stockH > 0 && auto.sheetH > v.stockH + 0.01);
         if (pastTravel) out.problems.push('It needs a sheet of ' + size + ', more than the machine\u2019s travel (' + dim(state.travel.x) + ' x ' + dim(state.travel.y) + ')');
-        else out.warns.push('It needs a sheet of ' + size + ', more than your stock (' + (v.stockW > 0 ? dim(v.stockW) : 'any') + ' x ' + (v.stockH > 0 ? dim(v.stockH) : 'any') + ')');
+        else if (pastStock) out.warns.push('It needs a sheet of ' + size + ', more than your stock (' + (v.stockW > 0 ? dim(v.stockW) : 'any') + ' x ' + (v.stockH > 0 ? dim(v.stockH) : 'any') + ')');
       }
     } else out.lay = BoxLayout.layout(out.net.nets, Object.assign({ sheetW: v.sheetW, sheetH: v.sheetH }, lopts));
     if (mill && (gap > v.gap || margin > v.margin)) out.warns.push('Gap and margin widened for the ' + dim(v.bit) + ' bit');
@@ -11401,7 +11408,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     // Animating, the view widens at once as the net opens out (nothing is cut off) and closes in
     // slowly as it folds up, so the box doesn't jump in size from frame to frame.
     var key = JSON.stringify(netInputs(c.v)), fb = state.foldBox, k = 0.08;
-    if (state.v.animate && fb && fb.key === key) {
+    if (state.animate && fb && fb.key === key) {
       x0 = Math.min(x0, fb.x0 + (x0 - fb.x0) * k); y0 = Math.min(y0, fb.y0 + (y0 - fb.y0) * k);
       x1 = Math.max(x1, fb.x1 + (x1 - fb.x1) * k); y1 = Math.max(y1, fb.y1 + (y1 - fb.y1) * k);
     }
@@ -11555,7 +11562,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     return v;
   }
   function persist() {
-    fetch(BASE_URL + '/api/plugins/' + PLUGIN + '/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ v: settingsNow(), favs: state.favs }) }).catch(function () {});
+    fetch(BASE_URL + '/api/plugins/' + PLUGIN + '/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ v: settingsNow(), favs: state.favs, animate: state.animate !== false }) }).catch(function () {});
   }
   function fill(v) {
     FIELDS.forEach(function (f) { var val = v[f[1]] !== undefined ? v[f[1]] : f[3]; $(f[0]).value = show(val, f[2]); });
@@ -11567,7 +11574,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     setSeg('fb-printSide', state.v.printSide);
     setSeg('fb-sizeIs', state.v.sizeIs); setSeg('fb-joint', state.v.joint); setSeg('fb-head', state.v.head);
     foldOptions(state.v.head);
-    setPlay(state.v.animate !== false, false);
   }
 
   // ----- generate -----
@@ -11598,8 +11604,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
       v = readAll();
       try {
         var cn = BoxNet.buildNet(Object.assign(netInputs(v), { style: 'calibration', handHoles: false, window: false, tearStrip: false, text: '' }));
-        var cl = v.sheetMode === 'auto' ? BoxLayout.autoSheet(cn.nets, { margin: v.margin, gap: v.gap, copies: 1, rotate: '0' }, sheetBound(v)).lay
-          : BoxLayout.layout(cn.nets, { sheetW: v.sheetW, sheetH: v.sheetH, margin: v.margin, gap: v.gap, copies: 1, rotate: '0' });
+        var ca = v.sheetMode === 'auto' ? BoxLayout.autoSheet(cn.nets, { margin: v.margin, gap: v.gap, copies: 1, rotate: '0' }, sheetBound(v)) : null;
+        if (ca && !ca.inBound) throw new Error('The calibration strip needs ' + dim(ca.sheetW) + ' x ' + dim(ca.sheetH) + ', more than the travel or your stock');
+        var cl = ca ? ca.lay : BoxLayout.layout(cn.nets, { sheetW: v.sheetW, sheetH: v.sheetH, margin: v.margin, gap: v.gap, copies: 1, rotate: '0' });
         if (v.sheetMode === 'auto') { v.sheetW = cl.usedW + v.margin; v.sheetH = cl.usedH + v.margin; }
         if (!cl.fits) throw new Error(cl.problem);
         var cst = BoxLayout.strokes(cn, cl), cp = placementCheck(cst, v);
@@ -11761,7 +11768,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
   var FOLD_UP = 2500, FOLD_HOLD = 1600, FOLD_DOWN = 2500, FLAT_HOLD = 700, TURN_PER_MS = 0.02;
   var anim = { on: false, last: null, phase: FOLD_UP };
   function setPlay(on, save) {
-    state.v.animate = !!on;
+    state.animate = !!on;
     $('fb-play-icon').setAttribute('d', on ? 'M4 2h3v12H4zM9 2h3v12H9z' : 'M4 2l10 6-10 6z');
     $('fb-play').setAttribute('aria-label', on ? 'Pause' : 'Play');
     $('fb-play').title = on ? 'Pause the animation' : 'Animate: fold and turn the box';
@@ -11776,7 +11783,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     return 0;
   }
   function animStep(t) {
-    if (!state.v.animate || !document.body.contains(ROOT)) { anim.on = false; return; }
+    if (!state.animate || !document.body.contains(ROOT)) { anim.on = false; return; }
     requestAnimationFrame(animStep);
     // About 30 frames a second, and nothing while the dialog is hidden.
     if (document.hidden || (anim.last != null && t - anim.last < 30)) { if (document.hidden) anim.last = null; return; }
@@ -11793,9 +11800,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     ROOT.addEventListener('input', function (e) { if (e.target.classList.contains('fb-input')) update(true); });
     // Moving a slider by hand stops the animation there.
     ['fb-fold-pct', 'fb-turn'].forEach(function (id) {
-      $(id).addEventListener('input', function (e) { if (e.isTrusted && state.v.animate) setPlay(false, true); if (state.lastC) drawFolded(state.lastC); else update(false); });
+      $(id).addEventListener('input', function (e) { if (e.isTrusted && state.animate) setPlay(false, true); if (state.lastC) drawFolded(state.lastC); else update(false); });
     });
-    $('fb-play').addEventListener('click', function () { setPlay(!state.v.animate, true); });
+    $('fb-play').addEventListener('click', function () { setPlay(!state.animate, true); });
     $('fb-style').addEventListener('change', function () { state.v.style = this.value; update(true); });
     $('fb-rotate').addEventListener('change', function () { state.v.rotate = this.value; update(true); });
     $('fb-sheetMode').addEventListener('change', function () { state.v.sheetMode = this.value; update(true); });
@@ -11872,6 +11879,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     $('fb-unit').textContent = state.imperial ? 'INCH' : 'MM';
     fillTools();
     var saved = (initialConfig && initialConfig.v) || {};
+    // The animation is the viewer's choice, kept apart from the box (saved boxes and Load don't change it).
+    state.animate = !(initialConfig && initialConfig.animate === false);
     state.favs = initialConfig && Array.isArray(initialConfig.favs) ? initialConfig.favs.filter(function (x) { return x && x.name && x.v; }) : [];
     fillFavs('');
     var v = Object.assign({}, saved);
@@ -11889,6 +11898,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     guessTool(state.v.head);
     wire();
     update(false);
+    setPlay(state.animate, false);
     // X0 Y0 can move while the dialog is open: check it every few seconds.
     setInterval(async function () { if (!document.hidden && await readWco()) update(false); }, 5000);
   }
