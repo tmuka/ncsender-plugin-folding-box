@@ -103,8 +103,8 @@ sheet. More than the travel stops Generate; more than your stock is a warning.
 
 ## Keep and reuse
 
-**Saved Boxes** keeps whole setups by name. **Also save programs to File Manager** keeps each program in File Manager ›
-FoldingBox, with its settings after M30, and **Load from File Manager** brings them back. **Help** in the dialog
+**Saved boxes** (at the top of the dialog) keep whole setups by name. **Also save to File Manager**, by Generate, keeps
+each program in File Manager › FoldingBox, with its settings after M30, and **Load from File Manager** brings them back. **Help** in the dialog
 explains it all.
 
 ![The Help page](docs/images/help.png)

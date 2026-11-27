@@ -11,7 +11,10 @@
   }
   .fb-wrapper p { margin: 0 !important; line-height: 1.45; }
   .fb-wrapper [hidden] { display: none !important; }
-  .fb-header { padding: 15px 20px 8px; display: flex; align-items: baseline; gap: 12px; }
+  .fb-header { padding: 12px 20px 8px; display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+  .fb-saved { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; }
+  .fb-saved .fb-select { width: 190px; }
+  .fb-saved .fb-input { width: 160px; }
   .fb-header h2 { font-size: 1.1rem; font-weight: 700; margin: 0; }
   .fb-sub { color: var(--color-text-secondary); font-size: 0.85rem; flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .fb-unit { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; color: var(--color-accent); border: 1px solid color-mix(in srgb, var(--color-accent) 60%, transparent); border-radius: 999px; padding: 2px 10px; }
@@ -20,6 +23,7 @@
   @media (min-width: 1600px) and (orientation: landscape) {
     .fb-body { grid-template-columns: minmax(0, 0.95fr) minmax(0, 1.6fr); }
     .fb-settings { display: grid !important; grid-template-columns: repeat(2, minmax(0, 1fr)); align-items: start; }
+    .fb-row.fb-row-4 { grid-template-columns: repeat(4, minmax(0, 1fr)); }
   }
   .fb-previews, .fb-settings, .fb-col { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
   .fb-card { background: var(--color-surface-muted, color-mix(in srgb, var(--color-text-primary) 4%, var(--color-surface))); border: 1px solid var(--color-border); border-radius: 10px; padding: 12px 14px 14px; display: flex; flex-direction: column; gap: 10px; }
@@ -71,8 +75,8 @@
   .fb-view { background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 10px; padding: 8px; position: relative; }
   .fb-view-title { font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; color: var(--color-text-secondary); text-align: center; margin-bottom: 4px; }
   .fb-view svg { width: 100%; height: auto; display: block; }
-  #fb-flat { max-height: 40vh; }
-  #fb-folded { max-height: 34vh; }
+  #fb-flat { max-height: 36vh; }
+  #fb-folded { max-height: 30vh; }
   .fb-legend { display: flex; gap: 14px; justify-content: center; font-size: 0.75rem; color: var(--color-text-secondary); margin-top: 4px; flex-wrap: wrap; }
   .fb-legend i { display: inline-block; width: 22px; height: 0; border-top: 2px solid var(--fb-cut); vertical-align: middle; margin-right: 5px; }
   .fb-legend i.fold { border-top: 2px dashed var(--fb-fold); }
@@ -110,13 +114,21 @@
   .fb-help-inner { max-width: 1000px; margin: 0 auto; display: flex; flex-direction: column; gap: 12px; font-size: 0.9rem; line-height: 1.5; }
   .fb-help h3 { margin: 6px 0 0; font-size: 1rem; }
   .fb-help ul { margin: 0; padding-left: 20px; }
-  .fb-files { max-height: 260px; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; }
+  .fb-files { position: absolute; top: 56px; right: 20px; z-index: 20; width: min(420px, calc(100% - 40px)); max-height: 50vh; overflow-y: auto; display: flex; flex-direction: column; gap: 4px; padding: 10px; background: var(--color-surface); border: 1px solid var(--color-border); border-radius: 10px; box-shadow: 0 8px 24px rgba(0, 0, 0, 0.35); font-size: 0.85rem; }
   .fb-files button { text-align: left !important; justify-content: flex-start; font-weight: 400 !important; }
 </style>
 <div class="fb-wrapper">
   <div class="fb-header">
     <h2>Folding Box Maker</h2>
     <span class="fb-sub" id="fb-sub">Custom cardboard and paper boxes: cut out flat, folded by hand</span>
+    <div class="fb-saved" role="group" aria-label="Saved boxes">
+      <select class="fb-select" id="fb-favs" title="Saved boxes: the whole setup under a name"></select>
+      <input class="fb-input fb-text" id="fb-fav-name" maxlength="40" placeholder="Name to save as">
+      <button type="button" class="fb-btn fb-btn-quiet fb-btn-small" id="fb-fav-save">Save</button>
+      <button type="button" class="fb-btn fb-btn-quiet fb-btn-small" id="fb-fav-del">Delete</button>
+      <button type="button" class="fb-btn fb-btn-quiet fb-btn-small" id="fb-load-btn" title="Programs saved in File Manager › FoldingBox: a pick brings back its settings">Load from File Manager</button>
+    </div>
+    <div class="fb-files" id="fb-files" hidden></div>
     <span class="fb-unit" id="fb-unit">MM</span>
     <button type="button" class="fb-btn fb-btn-quiet fb-btn-small" id="fb-help-btn">Help</button>
   </div>
@@ -139,20 +151,6 @@
     </div>
     <div class="fb-settings">
       <div class="fb-col">
-        <div class="fb-card">
-          <h3>Saved Boxes</h3>
-          <div class="fb-inline">
-            <select class="fb-select" id="fb-favs"></select>
-            <input class="fb-input fb-text" id="fb-fav-name" maxlength="40" placeholder="Name to save as">
-            <button type="button" class="fb-btn fb-btn-quiet fb-btn-small" id="fb-fav-save">Save</button>
-            <button type="button" class="fb-btn fb-btn-quiet fb-btn-small" id="fb-fav-del">Delete</button>
-          </div>
-          <div class="fb-inline">
-            <label class="fb-check"><input type="checkbox" id="fb-saveFiles"> Also save programs to File Manager › FoldingBox</label>
-            <button type="button" class="fb-btn fb-btn-quiet fb-btn-small" id="fb-load-btn">Load from File Manager</button>
-          </div>
-          <div class="fb-files" id="fb-files" hidden></div>
-        </div>
         <div class="fb-card">
           <h3>Box</h3>
           <div class="fb-row fb-row-2">
@@ -251,28 +249,6 @@
           </div>
           <p class="fb-hint">Each fold makes the panels on its outside about one thickness wider. Fold a test strip and change Allowance per Fold if your box comes out a little big or small.</p>
         </div>
-        <div class="fb-card">
-          <h3>Sheet</h3>
-          <div class="fb-row">
-            <div class="fb-field"><label for="fb-sheetMode">Sheet Size</label>
-              <select class="fb-select" id="fb-sheetMode"><option value="custom">Custom</option><option value="auto">Auto: as needed</option></select></div>
-            <div class="fb-field" data-sheet="custom"><label for="fb-sheetW">Sheet Width (X)</label><input class="fb-input" id="fb-sheetW" data-unit="length"></div>
-            <div class="fb-field" data-sheet="custom"><label for="fb-sheetH">Sheet Length (Y)</label><input class="fb-input" id="fb-sheetH" data-unit="length"></div>
-            <div class="fb-field" data-sheet="auto"><label for="fb-stockW">Stock Width (X)</label><input class="fb-input" id="fb-stockW" data-unit="length" placeholder="Any"></div>
-            <div class="fb-field" data-sheet="auto"><label for="fb-stockH">Stock Length (Y)</label><input class="fb-input" id="fb-stockH" data-unit="length" placeholder="Any"></div>
-          </div>
-          <p class="fb-hint" data-sheet="auto">Auto lays the nets out within the machine's travel (and your stock, if you give its size) and shows the sheet they need.</p>
-          <div class="fb-row">
-            <div class="fb-field"><label for="fb-margin">Margin</label><input class="fb-input" id="fb-margin" data-unit="length"></div>
-            <div class="fb-field"><label for="fb-copies">Copies</label><input class="fb-input" id="fb-copies"></div>
-            <div class="fb-field"><label for="fb-gap">Gap Between</label><input class="fb-input" id="fb-gap" data-unit="length"></div>
-            <div class="fb-field"><label for="fb-rotate">Turn</label>
-              <select class="fb-select" id="fb-rotate"><option value="auto">To fit</option><option value="0">Never</option><option value="90">90 degrees</option></select></div>
-          </div>
-          <label class="fb-check"><input type="checkbox" id="fb-fill"> Fill the sheet: as many boxes as fit</label>
-          <label class="fb-check" data-head="laser knife pen"><input type="checkbox" id="fb-shareCuts"> Shared cuts: nets touch and their common edges are cut once</label>
-          <p class="fb-hint" id="fb-sheet-hint"></p>
-        </div>
       </div>
       <div class="fb-col">
         <div class="fb-card">
@@ -347,16 +323,40 @@
             <div class="fb-field" data-fold="crease"><label for="fb-creaseDepth">Crease Depth</label><input class="fb-input" id="fb-creaseDepth" data-unit="length"></div>
             <div class="fb-field"><label for="fb-travelZ">Travel Z</label><input class="fb-input" id="fb-travelZ" data-unit="length"></div>
           </div>
-          <label class="fb-check" data-head="laser knife endmill"><input type="checkbox" id="fb-penFirst"> Mark the folds with the pen first</label>
+          <div class="fb-inline" style="justify-content: space-between">
+            <label class="fb-check" data-head="laser knife endmill"><input type="checkbox" id="fb-penFirst"> Mark the folds with the pen first</label>
+            <div class="fb-inline">
+              <button type="button" class="fb-btn fb-btn-quiet fb-btn-small" id="fb-calib" title="A strip with two folds: fold it into a U and measure, to set Allowance per Fold">Calibration Strip</button>
+              <button type="button" class="fb-btn fb-btn-quiet fb-btn-small" id="fb-lasertest" data-head="laser" title="A grid of short lines at powers and feeds, on a scrap">Laser Test Grid</button>
+            </div>
+          </div>
           <div class="fb-row fb-row-2" id="fb-tools-row">
             <div class="fb-field" data-tool="pen"><label for="fb-penTool">Pen Tool</label><select class="fb-select" id="fb-penTool"></select></div>
             <div class="fb-field" data-tool="main"><label for="fb-mainTool" id="fb-mainTool-label">Tool</label><select class="fb-select" id="fb-mainTool"></select></div>
           </div>
           <p class="fb-hint" id="fb-fold-hint"></p>
-          <div class="fb-inline">
-            <button type="button" class="fb-btn fb-btn-quiet fb-btn-small" id="fb-calib" title="A strip with two folds: fold it into a U and measure, to set Allowance per Fold">Calibration Strip</button>
-            <button type="button" class="fb-btn fb-btn-quiet fb-btn-small" id="fb-lasertest" data-head="laser" title="A grid of short lines at powers and feeds, on a scrap">Laser Test Grid</button>
+        </div>
+        <div class="fb-card">
+          <h3>Sheet</h3>
+          <div class="fb-row">
+            <div class="fb-field"><label for="fb-sheetMode">Sheet Size</label>
+              <select class="fb-select" id="fb-sheetMode"><option value="custom">Custom</option><option value="auto">Auto: as needed</option></select></div>
+            <div class="fb-field" data-sheet="custom"><label for="fb-sheetW">Sheet Width (X)</label><input class="fb-input" id="fb-sheetW" data-unit="length"></div>
+            <div class="fb-field" data-sheet="custom"><label for="fb-sheetH">Sheet Length (Y)</label><input class="fb-input" id="fb-sheetH" data-unit="length"></div>
+            <div class="fb-field" data-sheet="auto"><label for="fb-stockW">Stock Width (X)</label><input class="fb-input" id="fb-stockW" data-unit="length" placeholder="Any"></div>
+            <div class="fb-field" data-sheet="auto"><label for="fb-stockH">Stock Length (Y)</label><input class="fb-input" id="fb-stockH" data-unit="length" placeholder="Any"></div>
           </div>
+          <p class="fb-hint" data-sheet="auto">Auto lays the nets out within the machine's travel (and your stock, if you give its size) and shows the sheet they need.</p>
+          <div class="fb-row fb-row-4">
+            <div class="fb-field"><label for="fb-margin">Margin</label><input class="fb-input" id="fb-margin" data-unit="length"></div>
+            <div class="fb-field"><label for="fb-copies">Copies</label><input class="fb-input" id="fb-copies"></div>
+            <div class="fb-field"><label for="fb-gap">Gap Between</label><input class="fb-input" id="fb-gap" data-unit="length"></div>
+            <div class="fb-field"><label for="fb-rotate">Turn</label>
+              <select class="fb-select" id="fb-rotate"><option value="auto">To fit</option><option value="0">Never</option><option value="90">90 degrees</option></select></div>
+          </div>
+          <label class="fb-check"><input type="checkbox" id="fb-fill"> Fill the sheet: as many boxes as fit</label>
+          <label class="fb-check" data-head="laser knife pen"><input type="checkbox" id="fb-shareCuts"> Shared cuts: nets touch and their common edges are cut once</label>
+          <p class="fb-hint" id="fb-sheet-hint"></p>
         </div>
       </div>
     </div>
@@ -385,11 +385,12 @@
       <ul><li>X0 Y0 is the sheet's front left corner, Z0 its top. Nets nest by their outlines, turned to interlock. <b>Sheet Size: Auto</b> lays the nets out within the machine's travel (and your stock, if you give its size) and shows the sheet they need, with a warning when it's bigger than either. <b>Fill the sheet</b> places as many as fit. <b>Shared cuts</b> lets nets touch and cuts their common edges once (laser, knife, pen).</li>
         <li>Once the machine is homed the note beside Generate checks the cut against the machine's travel and keepout zones from where X0 Y0 is now.</li></ul>
       <h3>6. Keep and reuse</h3>
-      <ul><li><b>Saved Boxes</b> keeps the whole setup under a name. <b>Also save programs to File Manager</b> keeps each program in File Manager › FoldingBox; <b>Load from File Manager</b> brings its settings back.</li></ul>
+      <ul><li><b>Saved boxes</b> (at the top: pick, Save, Delete) keep the whole setup under a name. <b>Also save to File Manager</b> (by Generate) keeps each program in File Manager › FoldingBox; <b>Load from File Manager</b> brings its settings back.</li></ul>
     </div>
   </div>
   <div class="fb-footer">
     <span class="fb-note" id="fb-note"></span>
+    <label class="fb-check" title="Keep each program in File Manager › FoldingBox, with its settings, for Load"><input type="checkbox" id="fb-saveFiles"> Also save to File Manager</label>
     <button type="button" class="fb-btn fb-btn-quiet" id="fb-close">Close</button>
     <button type="button" class="fb-btn" id="fb-generate">Generate</button>
   </div>
@@ -11776,7 +11777,7 @@ var NcStepper = (function () {
       })(data && (data.tree || data.Tree));
       files.sort(function (a, b) { return a.when < b.when ? 1 : -1; });
       box.innerHTML = '';
-      if (!files.length) { box.textContent = 'No programs in File Manager \u203a FoldingBox yet: turn on Also save programs.'; return; }
+      if (!files.length) { box.textContent = 'No programs in File Manager \u203a FoldingBox yet: turn on Also save to File Manager, by Generate.'; return; }
       files.slice(0, 50).forEach(function (fl) {
         var b = document.createElement('button');
         b.type = 'button'; b.className = 'fb-btn fb-btn-quiet fb-btn-small'; b.textContent = fl.path.slice(11);
@@ -11965,6 +11966,8 @@ var NcStepper = (function () {
       state.favs = state.favs.filter(function (x) { return x.name !== name; }); fillFavs(''); persist();
     });
     $('fb-load-btn').addEventListener('click', listFiles);
+    // The list floats under the header: a click elsewhere closes it.
+    document.addEventListener('pointerdown', function (e) { var box = $('fb-files'); if (!box.hidden && !box.contains(e.target) && e.target.id !== 'fb-load-btn') box.hidden = true; });
     $('fb-calib').addEventListener('click', function () { generate('calibration'); });
     $('fb-lasertest').addEventListener('click', function () { generate('lasertest'); });
     $('fb-penTool').addEventListener('change', function () { state.v.penTool = this.value; update(true); });

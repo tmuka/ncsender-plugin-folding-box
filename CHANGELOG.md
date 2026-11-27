@@ -5,6 +5,8 @@
 - On/off options are switches, like ncSender's visualizer (Spindle View, Auto-Fit).
 - Number fields have - and + buttons for the touch screen (hold to repeat), as in ncSender's probe dialog. Tab still
   goes from field to field; the arrow keys step by the same amount.
+- Balanced cards, no scrolling on a 1920 x 1200 screen: Box, Extras and Material on the left, Tool and Sheet on the
+  right; saved boxes and Load in the header, Also save to File Manager by Generate.
 
 ## 0.1.0: first release
 
