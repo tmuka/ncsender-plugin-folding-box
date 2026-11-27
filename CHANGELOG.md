@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- Sheet Size: Auto shows the sheet the nets need, nested within the machine's travel and an optional stock size, and
+  warns when it's bigger than either.
 - First version: regular slotted carton, tray, tray with lid, reverse and straight tuck end, mailer.
 - Pen, laser, drag knife and end mill output; folds marked, dashed, creased, scored, lined or grooved; the pen first
   with a pause or a tool change.

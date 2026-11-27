@@ -127,6 +127,37 @@ test('layout: copies in rows, turned to fit, never off the sheet', () => {
   assert.ok(w > 0 && h > 0);
 });
 
+test('auto sheet: the size the nets need, within the bound, or how much more', () => {
+  const nr = BoxNet.buildNet({ ...base, style: 'tray' });
+  const n = nr.nets[0].size, o = { margin: 10, gap: 10, copies: 1, rotate: 'auto' };
+  // One net: its box plus a margin each side.
+  const one = BoxLayout.autoSheet(nr.nets, o, { w: 814, h: 1235 });
+  assert.ok(one.inBound && one.lay.fits);
+  assert.ok(Math.abs(one.sheetW * one.sheetH - (n.w + 20) * (n.h + 20)) < 0.1, one.sheetW + ' x ' + one.sheetH);
+  // Copies: inside the bound, every outline on the sheet, no bigger than one row as wide as the bound.
+  const four = BoxLayout.autoSheet(nr.nets, { ...o, copies: 4 }, { w: 814, h: 1235 });
+  assert.ok(four.inBound && four.lay.placed.length === 4);
+  assert.ok(four.sheetW <= 814 + 1e-9 && four.sheetH <= 1235 + 1e-9);
+  const row = BoxLayout.autoSheet(nr.nets, { ...o, copies: 4 }, { w: 814, h: 1235 });
+  BoxLayout.strokes(nr, four.lay).outlines.forEach((l) => l.forEach((p) => assert.ok(p[0] <= four.sheetW - 10 + 1e-6 && p[1] <= four.sheetH - 10 + 1e-6)));
+  assert.ok(row.sheetW * row.sheetH <= 814 * 1235);
+  // Narrower rows tried: four trays take a smaller sheet than one row as wide as the bound (~85 dm2).
+  assert.ok(four.sheetW * four.sheetH < 80e4, four.sheetW + ' x ' + four.sheetH);
+  // No bound: still compact (not one long row).
+  const free = BoxLayout.autoSheet(nr.nets, { ...o, copies: 6 }, { w: null, h: null });
+  assert.ok(free.inBound && free.sheetW < 6 * Math.min(n.w, n.h));
+  // Too big for the bound: inBound false, and the size it would need.
+  const over = BoxLayout.autoSheet(nr.nets, { ...o, copies: 6 }, { w: 400, h: 400 });
+  assert.equal(over.inBound, false);
+  assert.ok(over.lay.fits && over.sheetH > 400 && over.lay.placed.length === 6);
+  assert.ok(over.lay.used > 0.3 && over.lay.used < 1, 'share of the auto sheet: ' + over.lay.used);
+  const huge = BoxLayout.autoSheet(nr.nets, o, { w: 100, h: 100 });
+  assert.equal(huge.inBound, false); assert.ok(huge.sheetW > 100 || huge.sheetH > 100);
+  // Fill: as many as fit the bound.
+  const fill = BoxLayout.autoSheet(nr.nets, { ...o, fill: true }, { w: 814, h: 1235 });
+  assert.ok(fill.inBound && fill.lay.copies > 1 && fill.sheetW <= 814 + 1e-9 && fill.sheetH <= 1235 + 1e-9);
+});
+
 test('turned nets keep their points on the sheet', () => {
   const r = BoxNet.buildNet({ ...base, style: 'rsc' });
   const lay = BoxLayout.layout(r.nets, { sheetW: 400, sheetH: 900, margin: 10, gap: 10, copies: 1, rotate: '90' });

@@ -223,11 +223,16 @@
         <div class="fb-card">
           <h3>Sheet</h3>
           <div class="fb-row">
-            <div class="fb-field"><label for="fb-sheetW">Sheet Width (X)</label><input class="fb-input" id="fb-sheetW" data-unit="length"></div>
-            <div class="fb-field"><label for="fb-sheetH">Sheet Length (Y)</label><input class="fb-input" id="fb-sheetH" data-unit="length"></div>
-            <div class="fb-field"><label for="fb-margin">Margin</label><input class="fb-input" id="fb-margin" data-unit="length"></div>
+            <div class="fb-field"><label for="fb-sheetMode">Sheet Size</label>
+              <select class="fb-select" id="fb-sheetMode"><option value="custom">Custom</option><option value="auto">Auto: as needed</option></select></div>
+            <div class="fb-field" data-sheet="custom"><label for="fb-sheetW">Sheet Width (X)</label><input class="fb-input" id="fb-sheetW" data-unit="length"></div>
+            <div class="fb-field" data-sheet="custom"><label for="fb-sheetH">Sheet Length (Y)</label><input class="fb-input" id="fb-sheetH" data-unit="length"></div>
+            <div class="fb-field" data-sheet="auto"><label for="fb-stockW">Stock Width (X)</label><input class="fb-input" id="fb-stockW" data-unit="length" placeholder="Any"></div>
+            <div class="fb-field" data-sheet="auto"><label for="fb-stockH">Stock Length (Y)</label><input class="fb-input" id="fb-stockH" data-unit="length" placeholder="Any"></div>
           </div>
+          <p class="fb-hint" data-sheet="auto">Auto lays the nets out within the machine's travel (and your stock, if you give its size) and shows the sheet they need.</p>
           <div class="fb-row">
+            <div class="fb-field"><label for="fb-margin">Margin</label><input class="fb-input" id="fb-margin" data-unit="length"></div>
             <div class="fb-field"><label for="fb-copies">Copies</label><input class="fb-input" id="fb-copies"></div>
             <div class="fb-field"><label for="fb-gap">Gap Between</label><input class="fb-input" id="fb-gap" data-unit="length"></div>
             <div class="fb-field"><label for="fb-rotate">Turn</label>
@@ -345,7 +350,7 @@
         <li><b>Lettering</b> is drawn by the pen or the laser (an end mill engraves it shallow); <b>hand holes</b>, a <b>window</b> and a <b>tear strip</b> (perforated lines round the walls) are cut.</li>
         <li><b>Lock slits</b> on tuck flaps make them click shut behind the dust flaps.</li></ul>
       <h3>5. The sheet</h3>
-      <ul><li>X0 Y0 is the sheet's front left corner, Z0 its top. Nets nest by their outlines, turned to interlock. <b>Fill the sheet</b> places as many as fit. <b>Shared cuts</b> lets nets touch and cuts their common edges once (laser, knife, pen).</li>
+      <ul><li>X0 Y0 is the sheet's front left corner, Z0 its top. Nets nest by their outlines, turned to interlock. <b>Sheet Size: Auto</b> lays the nets out within the machine's travel (and your stock, if you give its size) and shows the sheet they need, with a warning when it's bigger than either. <b>Fill the sheet</b> places as many as fit. <b>Shared cuts</b> lets nets touch and cuts their common edges once (laser, knife, pen).</li>
         <li>Once the machine is homed the note beside Generate checks the cut against the machine's travel and keepout zones from where X0 Y0 is now.</li></ul>
       <h3>6. Keep and reuse</h3>
       <ul><li><b>Saved Boxes</b> keeps the whole setup under a name. <b>Also save programs to File Manager</b> keeps each program in File Manager › FoldingBox; <b>Load from File Manager</b> brings its settings back.</li></ul>
@@ -10503,6 +10508,52 @@ var BoxLayout = (function () {
     return best;
   }
 
+  // Auto sheet size: nest within bound { w, h } (the machine's travel and the
+  // stock, either may be null for no limit), then the sheet is what the nets
+  // reach plus the margin. Several copies try narrower rows too and keep the
+  // smallest sheet. When they don't fit the bound, nest again as wide as the
+  // bound (or the biggest net) and as long as needed: inBound false, and the
+  // size says how big a sheet it would take.
+  // -> { lay, sheetW, sheetH, inBound }
+  function autoSheet(nets, opts, bound) {
+    var m = Math.max(0, Number(opts.margin) || 0), g = Math.max(0, Number(opts.gap) || 0);
+    var bw = bound && bound.w > 0 ? bound.w : null, bh = bound && bound.h > 0 ? bound.h : null;
+    var big = nets.reduce(function (a, n) { return Math.max(a, n.size.w, n.size.h); }, 0);
+    var small = nets.reduce(function (a, n) { return Math.max(a, Math.min(n.size.w, n.size.h)); }, 0);
+    var sized = function (lay) {
+      var w = lay.usedW + m, h = lay.usedH + m, area = lay.placed.reduce(function (a, p) { return a + p.area; }, 0);
+      lay.used = w * h > 0 ? area / (w * h) : 0;   // the share of this sheet, not of the room it was nested in
+      return { lay: lay, sheetW: w, sheetH: h };
+    };
+    var run = function (w, h) { return layout(nets, Object.assign({}, opts, { sheetW: w, sheetH: h })); };
+    var best = null;
+    if (opts.fill) {
+      // Filling needs a sheet to fill: the bound, or a common sheet size.
+      var fl = run(bw || 1000, bh || 700);
+      if (fl.fits) best = sized(fl);
+    } else {
+      var copies = Math.max(1, Math.min(100, Math.round(Number(opts.copies) || 1)));
+      var total = nets.reduce(function (a, n) { return a + n.size.w * n.size.h; }, 0) * copies;
+      var maxW = bw || Math.max(big + 2 * m, Math.sqrt(total) * 1.5 + 2 * m), minW = small + 2 * m;
+      var widths = [maxW];
+      if (copies > 1 && copies <= 20) for (var k = 1; k <= 3; k++) widths.push(minW + (maxW - minW) * k / 4);
+      widths.forEach(function (w) {
+        if (!(w >= minW - 1e-9)) return;
+        var r = run(w, bh || 100000);
+        if (!r.fits) return;
+        var c = sized(r);
+        if (!best || c.sheetW * c.sheetH < best.sheetW * best.sheetH - 1e-6) best = c;
+      });
+    }
+    if (best) { best.inBound = true; return best; }
+    // Too big for the bound: as wide as the bound allows (or the biggest net) and as long as it takes.
+    var over = run(Math.max(bw || 0, big + 2 * m), 100000);
+    if (!over.fits && opts.fill) over = run(Math.max(bw || 0, big + 2 * m), Math.max(bh || 0, big + 2 * m));
+    var out = over.fits ? sized(over) : { lay: over, sheetW: 0, sheetH: 0 };
+    out.inBound = false;
+    return out;
+  }
+
   // A net point to sheet coordinates for a placement.
   function place(p, it, net) {
     var q = turn(p, net.size, it.rot || 0);
@@ -10525,7 +10576,7 @@ var BoxLayout = (function () {
     return out;
   }
 
-  return { layout: layout, place: place, strokes: strokes, turned: turned };
+  return { layout: layout, autoSheet: autoSheet, place: place, strokes: strokes, turned: turned };
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = BoxLayout;
 /* END lib/box-layout.cjs */
@@ -11091,7 +11142,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     ['fb-lidHeight', 'lidHeight', 'length', null, true], ['fb-clearance', 'clearance', 'length', 1],
     ['fb-tuckDepth', 'tuckDepth', 'length', null, true], ['fb-tabWidth', 'tabWidth', 'length', null, true],
     ['fb-thickness', 'thickness', 'length', 3], ['fb-foldAllowance', 'foldAllowance', 'num', 1], ['fb-slot', 'slot', 'length', null, true],
-    ['fb-sheetW', 'sheetW', 'length', 1000], ['fb-sheetH', 'sheetH', 'length', 700], ['fb-margin', 'margin', 'length', 10],
+    ['fb-sheetW', 'sheetW', 'length', 1000], ['fb-sheetH', 'sheetH', 'length', 700],
+    ['fb-stockW', 'stockW', 'length', null, true], ['fb-stockH', 'stockH', 'length', null, true], ['fb-margin', 'margin', 'length', 10],
     ['fb-copies', 'copies', 'count', 1], ['fb-gap', 'gap', 'length', 10],
     ['fb-penDown', 'penDown', 'length', 0.5], ['fb-penFeed', 'penFeed', 'feed', 2000], ['fb-penPlunge', 'penPlunge', 'feed', 500],
     ['fb-sMax', 'sMax', 'count', 1000], ['fb-cutPower', 'cutPower', 'pct', 80], ['fb-cutFeed', 'cutFeed', 'feed', 600], ['fb-cutPasses', 'cutPasses', 'count', 2],
@@ -11116,7 +11168,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
   // Checkboxes and the lettering: [id, key].
   var CHECKS = [['fb-lockSlits', 'lockSlits'], ['fb-handHoles', 'handHoles'], ['fb-window', 'window'], ['fb-tearStrip', 'tearStrip'],
     ['fb-shareCuts', 'shareCuts'], ['fb-saveFiles', 'saveFiles'], ['fb-penFirst', 'penFirst'], ['fb-fill', 'fill']];
-  var CHOICES = { style: 'rsc', sizeIs: 'inside', joint: 'tape', head: 'pen', foldMethod: '', material: 'bFlute', rotate: 'auto', air: 'none', laser: '', penFirst: false, penTool: '', mainTool: '', fill: false,
+  var CHOICES = { style: 'rsc', sizeIs: 'inside', joint: 'tape', head: 'pen', foldMethod: '', material: 'bFlute', rotate: 'auto', sheetMode: 'custom', air: 'none', laser: '', penFirst: false, penTool: '', mainTool: '', fill: false,
     lockSlits: true, handHoles: false, window: false, tearStrip: false, printSide: 'inside', text: '', textPanel: 'front', shareCuts: false, saveFiles: false };
 
   // ----- units -----
@@ -11193,10 +11245,23 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     // With an end mill the cuts run a bit's radius outside the nets: keep them apart and on the sheet.
     var mill = v.head === 'endmill' && v.bit > 0;
     var gap = mill ? Math.max(v.gap, v.bit + 1) : v.shareCuts ? 0 : v.gap, margin = mill ? Math.max(v.margin, v.bit / 2 + 1) : v.margin;
-    out.lay = BoxLayout.layout(out.net.nets, { sheetW: v.sheetW, sheetH: v.sheetH, margin: margin, gap: gap, copies: v.copies, fill: !!v.fill, rotate: v.rotate });
+    var lopts = { margin: margin, gap: gap, copies: v.copies, fill: !!v.fill, rotate: v.rotate };
+    if (v.sheetMode === 'auto') {
+      // Auto: nest within the travel and the stock, then the sheet is what the nets need.
+      var bound = sheetBound(v), auto = BoxLayout.autoSheet(out.net.nets, lopts, bound);
+      out.lay = auto.lay; out.auto = auto;
+      v.sheetW = auto.sheetW; v.sheetH = auto.sheetH;
+      if (!auto.lay.fits) out.problems.push(auto.lay.problem);
+      else if (!auto.inBound) {
+        var size = dim(auto.sheetW) + ' x ' + dim(auto.sheetH);
+        var pastTravel = state.travel && (auto.sheetW > state.travel.x + 0.5 || auto.sheetH > state.travel.y + 0.5);
+        if (pastTravel) out.problems.push('It needs a sheet of ' + size + ', more than the machine\u2019s travel (' + dim(state.travel.x) + ' x ' + dim(state.travel.y) + ')');
+        else out.warns.push('It needs a sheet of ' + size + ', more than your stock (' + (v.stockW > 0 ? dim(v.stockW) : 'any') + ' x ' + (v.stockH > 0 ? dim(v.stockH) : 'any') + ')');
+      }
+    } else out.lay = BoxLayout.layout(out.net.nets, Object.assign({ sheetW: v.sheetW, sheetH: v.sheetH }, lopts));
     if (mill && (gap > v.gap || margin > v.margin)) out.warns.push('Gap and margin widened for the ' + dim(v.bit) + ' bit');
-    if (!out.lay.fits) out.problems.push(out.lay.problem);
-    if (state.travel && (v.sheetW > state.travel.x + 0.5 || v.sheetH > state.travel.y + 0.5) && out.lay.fits &&
+    if (!out.lay.fits && v.sheetMode !== 'auto') out.problems.push(out.lay.problem);
+    if (v.sheetMode !== 'auto' && state.travel && (v.sheetW > state.travel.x + 0.5 || v.sheetH > state.travel.y + 0.5) && out.lay.fits &&
         (out.lay.usedW > state.travel.x + 0.5 || out.lay.usedH > state.travel.y + 0.5)) {
       out.problems.push('The cut runs past the machine’s travel (' + Math.round(state.travel.x) + ' x ' + Math.round(state.travel.y) + ' mm)');
     }
@@ -11212,6 +11277,15 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     if (v.head === 'knife' && !(v.knifeOffset >= 0)) out.problems.push('Set the blade offset');
     if (v.head === 'endmill' && v.bit > v.thickness * 8 && v.thickness < 1) out.warns.push('A thin sheet and a big bit: tabs may tear');
     return out;
+  }
+
+  // The room Auto nests in: the machine's travel and the stock, whichever is smaller (each optional).
+  function sheetBound(v) {
+    var w = Infinity, h = Infinity;
+    if (state.travel) { w = state.travel.x; h = state.travel.y; }
+    if (v.stockW > 0) w = Math.min(w, v.stockW);
+    if (v.stockH > 0) h = Math.min(h, v.stockH);
+    return { w: isFinite(w) ? w : null, h: isFinite(h) ? h : null };
   }
 
   // ----- where it lands on the machine -----
@@ -11347,6 +11421,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     var v = state.v, fm = v.head === 'pen' || !v.penFirst ? v.foldMethod : 'none';
     ROOT.querySelectorAll('[data-style]').forEach(function (e) { e.hidden = e.getAttribute('data-style').split(' ').indexOf(v.style) < 0; });
     ROOT.querySelectorAll('[data-head]').forEach(function (e) { e.hidden = e.getAttribute('data-head').split(' ').indexOf(v.head) < 0; });
+    ROOT.querySelectorAll('[data-sheet]').forEach(function (e) { e.hidden = (v.sheetMode || 'custom') !== e.getAttribute('data-sheet'); });
     ROOT.querySelectorAll('[data-joint]').forEach(function (e) { e.hidden = v.joint !== e.getAttribute('data-joint'); });
     ROOT.querySelectorAll('[data-has]').forEach(function (e) {
       var st = e.getAttribute('data-style');
@@ -11403,7 +11478,8 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
       note.textContent = text; gen.disabled = false;
     }
     $('fb-sheet-hint').textContent = c.lay && c.lay.fits ? (c.v.fill ? c.lay.copies + (c.lay.copies === 1 ? ' box fits' : ' boxes fit') + '. ' : '') +
-      'The nets cover ' + Math.round(c.lay.used * 100) + '% of the sheet, within ' + dim(c.lay.usedW) + ' x ' + dim(c.lay.usedH) + '.' : '';
+      (c.auto ? 'Needs a sheet of ' + dim(c.v.sheetW) + ' x ' + dim(c.v.sheetH) + ' (margins included); the nets cover ' + Math.round(c.lay.used * 100) + '% of it.'
+        : 'The nets cover ' + Math.round(c.lay.used * 100) + '% of the sheet, within ' + dim(c.lay.usedW) + ' x ' + dim(c.lay.usedH) + '.') : '';
     if (save) { clearTimeout(saveTimer); saveTimer = setTimeout(persist, 400); }
   }
   function settingsNow() {
@@ -11419,7 +11495,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
   function fill(v) {
     FIELDS.forEach(function (f) { var val = v[f[1]] !== undefined ? v[f[1]] : f[3]; $(f[0]).value = show(val, f[2]); });
     Object.keys(CHOICES).forEach(function (k) { state.v[k] = v[k] !== undefined ? v[k] : CHOICES[k]; });
-    $('fb-style').value = state.v.style; $('fb-material').value = state.v.material; $('fb-rotate').value = state.v.rotate; $('fb-air').value = state.v.air;
+    $('fb-style').value = state.v.style; $('fb-material').value = state.v.material; $('fb-rotate').value = state.v.rotate; $('fb-sheetMode').value = state.v.sheetMode || 'custom'; $('fb-air').value = state.v.air;
     CHECKS.forEach(function (c) { $(c[0]).checked = !!state.v[c[1]]; });
     $('fb-copies').disabled = !!state.v.fill;
     $('fb-text').value = state.v.text || ''; $('fb-textPanel').value = state.v.textPanel || 'front';
@@ -11456,7 +11532,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
       v = readAll();
       try {
         var cn = BoxNet.buildNet(Object.assign(netInputs(v), { style: 'calibration', handHoles: false, window: false, tearStrip: false, text: '' }));
-        var cl = BoxLayout.layout(cn.nets, { sheetW: v.sheetW, sheetH: v.sheetH, margin: v.margin, gap: v.gap, copies: 1, rotate: '0' });
+        var cl = v.sheetMode === 'auto' ? BoxLayout.autoSheet(cn.nets, { margin: v.margin, gap: v.gap, copies: 1, rotate: '0' }, sheetBound(v)).lay
+          : BoxLayout.layout(cn.nets, { sheetW: v.sheetW, sheetH: v.sheetH, margin: v.margin, gap: v.gap, copies: 1, rotate: '0' });
+        if (v.sheetMode === 'auto') { v.sheetW = cl.usedW + v.margin; v.sheetH = cl.usedH + v.margin; }
         if (!cl.fits) throw new Error(cl.problem);
         var cst = BoxLayout.strokes(cn, cl), cp = placementCheck(cst, v);
         if (cp.problem) throw new Error(cp.problem);
@@ -11618,6 +11696,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     $('fb-turn').addEventListener('input', function () { update(false); });
     $('fb-style').addEventListener('change', function () { state.v.style = this.value; update(true); });
     $('fb-rotate').addEventListener('change', function () { state.v.rotate = this.value; update(true); });
+    $('fb-sheetMode').addEventListener('change', function () { state.v.sheetMode = this.value; update(true); });
     $('fb-air').addEventListener('change', function () { state.v.air = this.value; update(true); });
     $('fb-foldMethod').addEventListener('change', function () { state.v.foldMethod = this.value; update(true); });
     CHECKS.forEach(function (c) {
