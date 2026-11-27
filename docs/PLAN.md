@@ -1,11 +1,21 @@
-# Box Maker: plan
+# Folding Box Maker: plan
 
 A new ncSender plugin that makes custom-sized cardboard and paper boxes. You give the box's size and the material's
 thickness. It draws the flat, unfolded box (the "net") and writes G-code that cuts it out and marks or scores the
 fold lines, with a laser, a drag knife, an end mill, or a pen.
 
-- Working name: **Box Maker**, id `com.tmuka.box-maker`, folder `ncsender-plugin-box-maker`. To be confirmed by the user.
-- Status: plan only (2026-11-27). There is no GitHub repo yet; ask before creating one.
+- Name: **Folding Box Maker**, id `com.tmuka.folding-box`, repo and folder `ncsender-plugin-folding-box`
+  (tmuka/ncsender-plugin-folding-box, public).
+- Status: plan only (2026-11-27).
+
+**The user's decisions (2026-11-27):**
+- **Name:** Folding Box Maker.
+- **Repo:** public.
+- **First style:** the regular slotted carton.
+- **Tools in M1:** pen, laser and drag knife; the end mill later.
+- **Materials:** all three (paper, paperboard and corrugated), so presets for each.
+- **Creasing:** no creasing tool yet, but open to one (see 4.1).
+- **Joint:** tape by default; a glue tab is an option (see 3).
 - License: GPL-3.0, since it copies GPL-3.0 code from Drag Knife, Carved Box and ncCut2D.
 
 ## 1. What exists, and what to reuse
@@ -16,7 +26,7 @@ wooden boxes.
 | Source | What we take | How |
 | --- | --- | --- |
 | Carved Box | The plugin's layout: `manifest.json` (category `gcode-generator`, `toolMenu`, `clientOnly`), `lib/*.cjs` files that work as browser globals and in node, `.scripts/inline.cjs` (copies the lib files into `config.html` between BEGIN/END markers; `--check` fails a stale copy), `.scripts/build.sh`, `test.yml`, the tag-driven `release.yml` (with Discord), `node --test`, the inline SVG preview with a full-window button, and the outside-to-inside size conversion (`outsideInput`) | Copy |
-| Drag Knife `lib/drag-knife.cjs` | Blade offset, swivel at corners, lead-in into sharp corners, ramps: `DragKnife.process(text, settings)` rewrites G-code written for the blade tip | Copy the file unchanged and inline it. Box Maker writes the tip path, then runs `process()` on it |
+| Drag Knife `lib/drag-knife.cjs` | Blade offset, swivel at corners, lead-in into sharp corners, ramps: `DragKnife.process(text, settings)` rewrites G-code written for the blade tip | Copy the file unchanged and inline it. Folding Box Maker writes the tip path, then runs `process()` on it |
 | Laser Toolbox `lib/laser-tests.cjs`, `lib/laser-setup.cjs` | Power as S (`ltS`, % of `$30`/`$31`), M4 only, start and end blocks (`ltStart`/`ltEnd`), air assist and module power outputs (`ltOutput`: M7/M8/aux), S0 rapids (`ltBurn`), passes with an optional Z step, and laser checks (`$32`, Pro's `laserMode`/`laserSpindle`, `setupChecks`) | Copy the functions we need, with a note naming the source (keep them in step by hand) |
 | ncCut2D `src/core/clip.js`, `geom.js`, `paths.js` | Kerf offset by the bit's radius (clipper-lib), `depthLevels`, `rampAndLap`, `makeTabs`/`tabSpots`, cut ordering. It is end mill only: no laser, knife or pen output | Learn from it. A box net is made of rectangles and simple polygons, so an offset of straight segments with mitred corners (and round outer corners for an end mill) is enough. We don't need clipper-lib |
 | QuickCut | Straight entry for a pen, drag knife or laser (`straightEntry`, `toolSpins`), `penMaxPlunge` (the tool's Max plunge), the comment rules (`comment()`, 79 characters, ASCII, no `! ? ~`), `toolChangeLine`, safe Z (`G53 G0 Z<safeZHeight>`; `$SAFEZ` once PR #58 is in), the tool picker (`/api/tools`, `bitToolInfo`, probes dropped) and the firmware reads (`$110`–`$112`, `$120`/`$121`, `$130`–`$132`, `$22`/`$23` for where the travel starts) | Learn from it and copy small helpers |
@@ -58,8 +68,12 @@ touching the tool output.
   - Flap height on an RSC is (W + t) / 2, so the flaps meet. A small gap setting (default 0) lets them leave a gap.
   - A lid that slides over a base (telescope) gets a clearance (default t + 0.5 mm).
   - An advanced setting "allowance per fold, in t" (default 1) lets users tune it for their material.
-- **Glue tab** width (default 15 mm for paper, 30–35 mm for corrugated) and its taper angle (default 15°), or **tape**
-  (no tab).
+- **Joint:** **Tape** (the default) or a **glue tab**.
+  - With tape, the last panel's edge meets the first, and tape covers the seam.
+  - A glue tab (the "manufacturer's joint") is a strip on the end of the last panel, glued or stapled inside the first.
+    It is standard on factory-made RSCs, since a glued tab is stronger and squarer than tape. For a box made by hand,
+    tape is quicker.
+  - Glue tab width: default 15 mm for paper, 30–35 mm for corrugated; taper angle default 15°.
 - **Flute direction** (corrugated only): flutes run along the height (the strong way) by default; the net turns to
   match the sheet's flutes.
 - **Units** through `ncsender-unit-input`: fractions, math and inch or mm, following ncSender's units setting.
@@ -82,6 +96,21 @@ How a fold is made depends on the tool and the material. The user picks the **Fo
 | End mill | Not useful (too thin) | V-bit or small end mill groove, part depth | V-groove (a V-bit at 90 deg or less) part depth, so it folds flat |
 | Pen | Mark the fold for hand folding (the cleanest result on thin stock) | Mark | Mark |
 | Crease (non-spinning) | - | A round tip pressed into the board along the fold with the spindle off: a pen-type tool with a ball tip, or a ball end mill that isn't spinning | Same (best fold, no cut fibres) |
+
+### 4.1 Creasing without a creasing tool
+
+A crease (pressed, not cut) gives the cleanest fold in paperboard and corrugated, because it doesn't cut fibres or the
+liner. Options, cheapest first:
+- **A ball-tip embossing stylus** (3–5 mm ball, sold for paper crafts) in the pen holder. The spring holder sets the
+  pressure. On paperboard it gives a good crease.
+- **A smooth round rod** (a 6 mm steel dowel or the shank of a broken bit, end rounded) held in the collet with the
+  **spindle off**, pressed about 30–50% of t into the board. On corrugated it crushes a fold line like a creasing rule.
+- **A creasing wheel** (a small bearing on a pin, 3D-printed holder) in the pen holder: the best for long folds in
+  corrugated. It rolls rather than drags.
+
+The dialog offers **Crease** as a fold method for the pen head, with a "crease depth" setting. Until the user has one
+of these tools, M1's defaults are a **Mark** (pen) for paper and paperboard and a **Score** (drag knife, part depth)
+for corrugated.
 
 The order the lines run in matters, so the sheet stays put and a mark or score lines up with the cut:
 
@@ -154,7 +183,7 @@ One writer, `lib/box-gcode.cjs`, takes the net's segments (already placed on the
 ## 8. Code layout
 
 ```
-manifest.json         com.tmuka.box-maker, gcode-generator, toolMenu "Box Maker"
+manifest.json         com.tmuka.folding-box, gcode-generator, toolMenu "Folding Box Maker"
 config.html           the dialog; lib files inlined between BEGIN/END markers
 lib/box-net.cjs       styles -> panels and segments (cut / fold / perf), inside->outside, allowances
 lib/box-layout.cjs    placement on the sheet, rotation, copies, travel check
@@ -222,12 +251,7 @@ A release happens after M1 or M2, at the user's word. Then a registry PR, once.
 
 ## 12. Open questions for the user
 
-1. **Name and id:** Box Maker, `com.tmuka.box-maker`? Another name?
-2. **Repo:** public or private on GitHub (tmuka)? It's GPL-3.0 either way.
-3. **First style:** RSC (proposed), or the tray with lid?
-4. **Tools first:** pen + laser + drag knife in M1, and the end mill in M3 (proposed)? Which do you cut boxes with most?
-5. **Materials:** mostly corrugated, paperboard (cereal-box), or paper? This sets the presets and the default fold
-   method.
-6. **Folding:** do you have a creasing tool (a ball tip or a creasing wheel), or should folds start as score or mark
-   only?
-7. **Glue tab or tape** as the default?
+Answered on 2026-11-27 (see the top). Still open:
+1. Which creasing option to try (4.1), once M1's fold methods work.
+2. The laser's settings for cardboard (power, feed, passes): found by test cuts on the machine. Laser Toolbox's test
+   patterns can help.
