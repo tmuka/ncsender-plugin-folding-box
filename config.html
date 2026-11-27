@@ -128,12 +128,12 @@
         <div class="fb-card">
           <h3>Material</h3>
           <div class="fb-row">
-            <div class="fb-field"><label for="fb-material">Material</label>
+            <div class="fb-field" style="grid-column: span 2"><label for="fb-material">Material</label>
               <select class="fb-select" id="fb-material"></select></div>
             <div class="fb-field"><label for="fb-thickness">Thickness</label><input class="fb-input" id="fb-thickness" data-unit="length"></div>
-            <div class="fb-field"><label for="fb-foldAllowance" title="How much wider a panel gets at each fold, in thicknesses">Allowance per Fold (t)</label><input class="fb-input" id="fb-foldAllowance"></div>
           </div>
           <div class="fb-row">
+            <div class="fb-field"><label for="fb-foldAllowance" title="How much wider a panel gets at each fold, in thicknesses">Allowance per Fold (t)</label><input class="fb-input" id="fb-foldAllowance"></div>
             <div class="fb-field"><label for="fb-slot" title="The gap between flaps">Flap Slot</label><input class="fb-input" id="fb-slot" data-unit="length" placeholder="auto"></div>
           </div>
           <p class="fb-hint">Each fold makes the panels on its outside about one thickness wider. Fold a test strip and change Allowance per Fold if your box comes out a little big or small.</p>
@@ -225,12 +225,12 @@
             <div class="fb-field" data-fold="dashed"><label for="fb-dash">Dash</label><input class="fb-input" id="fb-dash" data-unit="length"></div>
             <div class="fb-field" data-fold="dashed"><label for="fb-dashGap">Dash Gap</label><input class="fb-input" id="fb-dashGap" data-unit="length"></div>
             <div class="fb-field" data-fold="crease"><label for="fb-creaseDepth">Crease Depth</label><input class="fb-input" id="fb-creaseDepth" data-unit="length"></div>
+            <div class="fb-field"><label for="fb-travelZ">Travel Z</label><input class="fb-input" id="fb-travelZ" data-unit="length"></div>
           </div>
           <label class="fb-check" data-head="laser knife endmill"><input type="checkbox" id="fb-penFirst"> Mark the folds with the pen first</label>
-          <div class="fb-row" id="fb-tools-row">
+          <div class="fb-row fb-row-2" id="fb-tools-row">
             <div class="fb-field" data-tool="pen"><label for="fb-penTool">Pen Tool</label><select class="fb-select" id="fb-penTool"></select></div>
             <div class="fb-field" data-tool="main"><label for="fb-mainTool" id="fb-mainTool-label">Tool</label><select class="fb-select" id="fb-mainTool"></select></div>
-            <div class="fb-field"><label for="fb-travelZ">Travel Z</label><input class="fb-input" id="fb-travelZ" data-unit="length"></div>
           </div>
           <p class="fb-hint" id="fb-fold-hint"></p>
         </div>
@@ -10657,7 +10657,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
   function fillTools() {
     var opts = function (filter, none) {
       return '<option value="">' + none + '</option>' + state.tools.filter(filter).map(function (t) {
-        return '<option value="' + toolNo(t) + '">T' + toolNo(t) + ' ' + String(t.name || '').replace(/[<&"]/g, '').slice(0, 40) + '</option>';
+        return '<option value="' + toolNo(t) + '">T' + toolNo(t) + ' ' + String(t.name || '').replace(/[<&"]/g, '').slice(0, 30) + '</option>';
       }).join('');
     };
     $('fb-penTool').innerHTML = opts(function (t) { return /pen/i.test(t.type || '') || /pen|marker|sharpie/i.test(t.name || ''); }, 'Pause to fit it');
@@ -10730,6 +10730,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     if (saved.sMax === undefined) v.sMax = state.lasers[0] && state.lasers[0].sMax > 0 ? state.lasers[0].sMax : state.pwm2Max || 1000;
     if (saved.sheetW === undefined && state.travel) { v.sheetW = Math.min(1000, state.travel.x); v.sheetH = Math.min(700, state.travel.y); }
     if (saved.material === undefined) v.thickness = BoxNet.MATERIALS.bFlute.t;
+    // Inch users start from round inches.
+    if (state.imperial) ['length', 'width', 'height', 'sheetW', 'sheetH', 'margin', 'gap', 'clearance'].forEach(function (k) {
+      if (saved[k] !== undefined) return;
+      var f = FIELDS.filter(function (x) { return x[1] === k; })[0], mm = v[k] !== undefined ? v[k] : f[3];
+      v[k] = Math.round(mm / 25.4 * (mm < 30 ? 16 : 1)) / (mm < 30 ? 16 : 1) * 25.4;
+    });
     fill(v);
     guessTool(state.v.head);
     wire();
