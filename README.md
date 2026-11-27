@@ -39,9 +39,11 @@ Folds and inside cuts run first and each net's outline last, so the net stays pu
 
 ## Sheet
 
-X0 Y0 is the sheet's front left corner, Z0 its top. Nets are placed from the margin in rows, turned 90 degrees to fit
-(or as you choose), with as many copies as you ask for. A layout that doesn't fit the sheet or the machine's travel is
-refused.
+X0 Y0 is the sheet's front left corner, Z0 its top. Nets are nested by their real outlines, not their boxes: each goes
+as far to the front and left as it fits, turned whichever way interlocks best (or only 0/180 or 90/270 degrees, to
+keep corrugated flutes one way), Gap apart. Ask for a number of copies, or **Fill the sheet**; the dialog says how much
+of the sheet the nets cover. With an end mill the gap and margin are kept at least the bit wide. A layout that doesn't
+fit the sheet or the machine's travel is refused.
 
 ## Programs
 

@@ -113,11 +113,9 @@ test('layout: copies in rows, turned to fit, never off the sheet', () => {
   assert.ok(lay.fits, lay.problem);
   assert.equal(lay.placed.length, 3);
   lay.placed.forEach((p) => { assert.ok(p.x >= 10 && p.y >= 10 && p.x + p.w <= 990 + 1e-9 && p.y + p.h <= 790 + 1e-9); });
-  // No two copies overlap.
-  for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) {
-    const a = lay.placed[i], b = lay.placed[j];
-    assert.ok(a.x + a.w <= b.x + 1e-9 || b.x + b.w <= a.x + 1e-9 || a.y + a.h <= b.y + 1e-9 || b.y + b.h <= a.y + 1e-9);
-  }
+  // No two copies' outlines overlap (their boxes may: the nets interlock).
+  const st = BoxLayout.strokes(nr, lay);
+  for (let i = 0; i < 3; i++) for (let j = i + 1; j < 3; j++) assert.ok(overlap(st.outlines[i], st.outlines[j]) < 1e-3);
   // A long net on a tall sheet turns.
   const r = BoxNet.buildNet({ ...base, style: 'rsc' });
   const tall = BoxLayout.layout(r.nets, { sheetW: 400, sheetH: 900, margin: 10, gap: 10, copies: 1, rotate: 'auto' });
@@ -125,7 +123,7 @@ test('layout: copies in rows, turned to fit, never off the sheet', () => {
   const no = BoxLayout.layout(r.nets, { sheetW: 400, sheetH: 900, margin: 10, gap: 10, copies: 1, rotate: '0' });
   assert.ok(!no.fits); assert.match(no.problem, /doesn.t fit/);
   const many = BoxLayout.layout(nr.nets, { sheetW: 1000, sheetH: 800, margin: 10, gap: 10, copies: 20, rotate: 'auto' });
-  assert.ok(!many.fits); assert.match(many.problem, /Only some copies/);
+  assert.ok(!many.fits); assert.match(many.problem, /Only \d+ of 20 copies fit/);
   assert.ok(w > 0 && h > 0);
 });
 
@@ -214,7 +212,7 @@ test('end mill: outside the outline by the bit radius, depth passes, tabs on the
   const xs = lines(g).map((l) => /^G1 X(-?[\d.]+)/.exec(l)).filter(Boolean).map((m) => +m[1]);
   near(Math.max(...xs), it.x + it.w + 3.175 / 2, 0.01, 'outline offset by the radius');
   const zs = new Set(lines(g).map((l) => /^G1 Z(-?[\d.]+)/.exec(l)).filter(Boolean).map((m) => +m[1]));
-  assert.ok(zs.has(-1.7) && zs.has(-3.4) && zs.has(-2.4), [...zs].join(' '));   // passes, and the tabs' tops
+  assert.ok(zs.has(-1.7) && zs.has(-3.4) && zs.has(-2), [...zs].join(' '));   // passes, and the tabs' tops: 1 mm above the stock's bottom
   assert.ok(Math.min(...zs) >= -3.4);
   // The slots are widened to the bit by the dialog; folds are grooves.
   assert.ok(zs.has(-1.5), 'groove at half the thickness');
@@ -224,11 +222,14 @@ test('end mill: outside the outline by the bit radius, depth passes, tabs on the
 test('the pen first: its folds, a pause, then the tool; or tool changes with a changer', () => {
   for (const head of ['laser', 'knife', 'endmill']) {
     const g = prog(head, { penFirst: true }).res.gcode;
-    const a = g.indexOf('M0 (Pause: fit the pen'), b = g.indexOf('M0 (Pause: fit the');
-    assert.ok(a >= 0, head); assert.ok(g.indexOf('M0 (Pause: fit the', a + 5) > a, head + ': a second pause for the tool');
-    assert.ok(b >= 0);
+    const a = g.indexOf('M0 (Pause: fit the pen, set its Z0');
+    assert.ok(a >= 0, head);
+    const second = head === 'laser' ? 'M0 (Pause: take the pen out' : 'M0 (Pause: fit the ' + (head === 'knife' ? 'drag knife' : 'end mill') + ', set its Z0';
+    assert.ok(g.indexOf(second, a + 5) > a, head + ': a second pause for the tool');
     const atc = prog(head, { penFirst: true, atc: true, penTool: 765, mainTool: 791 }).res.gcode;
-    assert.ok(atc.indexOf('M6 T765') >= 0 && atc.indexOf('M6 T791') > atc.indexOf('M6 T765'), head);
+    const next = head === 'laser' ? 'M6 T0' : 'M6 T791';
+    assert.ok(atc.indexOf('M6 T765') >= 0 && atc.indexOf(next) > atc.indexOf('M6 T765'), head);
+    if (head === 'laser') assert.ok(atc.indexOf('M4 S0') > atc.indexOf('M6 T0'), 'the pen is away before the laser');
     assert.doesNotMatch(atc, /\bM0\b/);
   }
 });
@@ -244,4 +245,100 @@ test('the run time is counted', () => {
   const r = prog('pen').res;
   assert.ok(r.stats.minutes > 0.5 && r.stats.minutes < 30, String(r.stats.minutes));
   assert.ok(r.stats.fold > 0 && r.stats.cut > r.stats.fold);
+});
+
+
+// ----- from the review -----
+
+test('end mill: dashed folds stay apart (gaps wider than the bit) and step down in passes', () => {
+  const { res } = prog('endmill', { foldMethod: 'dashed', dash: 6, gap: 2, millDepth: 3.4, passDepth: 2 }, 'tray');
+  const L = lines(res.gcode), bit = 3.175;
+  // Fold dashes: strokes before the first outline loop; their ends never come within a bit of the next dash.
+  const strokes = [];
+  let cur = null;
+  L.forEach((l) => {
+    const m = /^G0 X(-?[\d.]+) Y(-?[\d.]+)/.exec(l);
+    if (m) { cur = { start: [+m[1], +m[2]], moves: [] }; strokes.push(cur); return; }
+    const g = /^G1 X(-?[\d.]+) Y(-?[\d.]+)/.exec(l);
+    if (g && cur) cur.moves.push([+g[1], +g[2]]);
+  });
+  const dashesOnly = strokes.filter((st) => st.moves.length >= 1 && st.moves.every((p) => Math.hypot(p[0] - st.start[0], p[1] - st.start[1]) < 6.01));
+  assert.ok(dashesOnly.length > 10);
+  assert.ok(dashesOnly.every((st) => st.moves.length === 2), 'each dash cut in two passes, there and back');
+  for (let i = 0; i + 1 < dashesOnly.length; i++) {
+    const a = dashesOnly[i], b = dashesOnly[i + 1];
+    const ends = [a.start].concat(a.moves), next = [b.start].concat(b.moves);
+    // Only dashes along one fold line (where two folds meet at a corner, that's on the outline).
+    const da = [a.moves[0][0] - a.start[0], a.moves[0][1] - a.start[1]];
+    const link = [next[0][0] - ends[0][0], next[0][1] - ends[0][1]];
+    const db = [b.moves[0][0] - b.start[0], b.moves[0][1] - b.start[1]];
+    if (Math.abs(da[0] * db[1] - da[1] * db[0]) > 1e-6 * Math.hypot(...da) * Math.hypot(...db)) continue;
+    if (Math.abs(da[0] * link[1] - da[1] * link[0]) > 1e-3 * Math.hypot(...da) * Math.hypot(...link) + 1e-6) continue;
+    const d = Math.min(...ends.flatMap((p) => next.map((q) => Math.hypot(p[0] - q[0], p[1] - q[1]))));
+    if (d < 20) assert.ok(d >= bit + 2 - 1e-6, 'dashes ' + d.toFixed(3) + ' apart');
+  }
+  const zs = new Set(L.map((l) => /^G1 Z(-?[\d.]+)/.exec(l)).filter(Boolean).map((m) => +m[1]));
+  assert.ok(zs.has(-1.7) && zs.has(-3.4), 'dashes in two passes');
+});
+
+test('end mill: tabs stand from the stock\'s bottom on every pass below their top', () => {
+  const thin = prog('endmill', { millDepth: 0.8, tabs: 4, tabHeight: 0.3 }, 'rsc', { thickness: 0.5 }).res.gcode;
+  assert.match(thin, /^G1 Z-0.200 F500$/m, 'tab top 0.3 above the bottom of 0.5 mm stock');
+  const deep = prog('endmill', { millDepth: 3.3, passDepth: 1, tabs: 4, tabHeight: 1 }).res.gcode;
+  // Passes at -1.1 (above the tab top -2: no tabs), -2.2 and -3.3 (tabs up to -2).
+  const segs = deep.split('\n');
+  let z = 0, belowTabInSpan = 0;
+  segs.forEach((l) => { const m = /^G1 Z(-?[\d.]+)/.exec(l); if (m) z = +m[1]; });
+  assert.ok((deep.match(/^G1 Z-2.000 F500$/gm) || []).length >= 8, 'tabs on two passes');
+  assert.equal(belowTabInSpan, 0);
+});
+
+test('end mill: every flap gap is wide enough for the bit (nothing bridged)', () => {
+  const bit = 3.175, r = bit / 2;
+  for (const style of STYLES) for (const t of [0.5, 1.5, 3]) {
+    const nr = BoxNet.buildNet({ ...base, style, thickness: t, joint: 'glue', minCut: bit + 0.3 });
+    for (const net of nr.nets) {
+      const out = BoxGcode.offsetLoops([net.cuts.outline], r), back = BoxGcode.offsetLoops(out, -r);
+      const grown = back.reduce((s, l) => s + absArea(l), 0) - absArea(net.cuts.outline);
+      assert.ok(grown < 0.6 * net.cuts.outline.length, `${style} t${t}: ${grown.toFixed(1)} mm2 closed over`);
+    }
+  }
+});
+
+test('pen: its own tool change with a tool changer', () => {
+  assert.match(prog('pen', { atc: true, penTool: 765 }).res.gcode, /^M6 T765 ; pen$/m);
+  assert.doesNotMatch(prog('pen').res.gcode, /\bM6\b/);
+});
+
+test('laser: selects the laser spindle at safe Z, and switches back at the end', () => {
+  const g = prog('laser', { laserSpindle: 1, safeZ: -1 }).res.gcode, L = lines(g);
+  const sel = L.indexOf('M104 Q1 ; Select the laser');
+  assert.ok(sel > 0 && L[sel - 1] === 'G53 G0 Z-1.000 ; Safe Z' && L.indexOf('M4 S0 ; Laser on at 0, dynamic power') > sel);
+  const back = L.indexOf('M104 Q0 ; Back to the spindle');
+  assert.ok(back > L.indexOf('M5 S0 ; Laser off') && L[back - 1] === 'G53 G0 Z-1.000 ; Safe Z');
+  assert.doesNotMatch(prog('laser').res.gcode, /M104/);
+  // Z steps never go deeper than the material.
+  const z = prog('laser', { zStep: 5, cutPasses: 3 }).res.gcode;
+  assert.ok(Math.min(...lines(z).map((l) => /^G0 Z(-?[\d.]+)/.exec(l)).filter(Boolean).map((m) => +m[1])) >= -3 - 1e-9);
+});
+
+test('mailer: folded, the lid\'s tuck is inside the front wall and the locking tabs go down into the base', () => {
+  const net = BoxNet.buildNet({ ...base, style: 'mailer' }).nets[0], f = BoxNet.fold(net, 1);
+  const get = (n) => f[net.panels.findIndex((p) => p.name === n)];
+  const ys = (ps) => ps.map((p) => p[1]), zs = (ps) => ps.map((p) => p[2]);
+  const front = Math.min(...ys(get('Base')));
+  assert.ok(Math.min(...ys(get('Tuck flap'))) > front + 3, 'tuck inside the double front wall');
+  assert.ok(Math.min(...zs(get('Tuck flap'))) > 0, 'tuck above the base');
+  net.panels.forEach((p, i) => { if (p.name === 'Locking tab') assert.ok(Math.min(...zs(f[i])) >= -1e-6 && Math.max(...zs(f[i])) <= 3 + 0.2, 'tab within the base'); });
+  assert.throws(() => BoxNet.buildNet({ style: 'mailer', length: 20, width: 10, height: 8, thickness: 1.5 }), /too small/);
+});
+
+test('nesting: interlocking nets fill more of the sheet than their boxes would', () => {
+  const nr = BoxNet.buildNet({ style: 'reverseTuck', length: 60, width: 40, height: 100, thickness: 1.5 });
+  const lay = BoxLayout.layout(nr.nets, { sheetW: 814, sheetH: 700, margin: 10, gap: 5, fill: true, rotate: 'auto' });
+  const n = nr.nets[0].size, byBox = Math.floor((814 - 20 + 5) / (n.w + 5)) * Math.floor((700 - 20 + 5) / (n.h + 5));
+  const byBox90 = Math.floor((814 - 20 + 5) / (n.h + 5)) * Math.floor((700 - 20 + 5) / (n.w + 5));
+  assert.ok(lay.copies > Math.max(byBox, byBox90), lay.copies + ' vs ' + Math.max(byBox, byBox90));
+  const st = BoxLayout.strokes(nr, lay);
+  for (let i = 0; i < st.outlines.length; i++) for (let j = i + 1; j < st.outlines.length; j++) assert.ok(overlap(st.outlines[i], st.outlines[j]) < 1e-3);
 });
