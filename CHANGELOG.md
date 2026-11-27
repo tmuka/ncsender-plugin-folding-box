@@ -3,6 +3,8 @@
 ## Unreleased
 
 - On/off options are switches, like ncSender's visualizer (Spindle View, Auto-Fit).
+- Number fields have - and + buttons for the touch screen (hold to repeat), as in ncSender's probe dialog. Tab still
+  goes from field to field; the arrow keys step by the same amount.
 
 ## 0.1.0: first release
 

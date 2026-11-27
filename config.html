@@ -34,6 +34,17 @@
   .fb-input::placeholder { color: color-mix(in srgb, var(--color-text-secondary) 70%, transparent); }
   .fb-input:focus, .fb-select:focus { outline: none; border-color: var(--color-accent); }
   .fb-input.fb-error { border-color: #d32f2f; }
+  /* - value + steppers (NcStepper), as ncSender's probe dialog: the frame is the field, the input inside it. */
+  .nc-step { display: flex; align-items: stretch; width: 100%; height: 36px; box-sizing: border-box; border: 1px solid var(--color-border); border-radius: var(--radius-small); background: var(--color-surface); overflow: hidden; }
+  .nc-step:focus-within { border-color: var(--color-accent); }
+  .nc-step:has(.fb-error) { border-color: #d32f2f; }
+  .nc-step.is-disabled { opacity: 0.55; }
+  .nc-step > .fb-input { flex: 1 1 0; min-width: 0; height: 100%; border: 0 !important; border-radius: 0; background: transparent; padding: 0 4px; text-align: center; }
+  .nc-step-btn { flex: 0 0 34px; border: 0 !important; padding: 0 !important; margin: 0; border-radius: 0 !important; min-width: 0 !important;
+    background: color-mix(in srgb, var(--color-text-secondary) 20%, var(--color-surface)) !important; color: var(--color-text-primary) !important;
+    font-family: inherit; font-size: 1.25rem !important; font-weight: 700; line-height: 1; cursor: pointer; touch-action: manipulation; user-select: none; -webkit-user-select: none; }
+  .nc-step-btn:active:not(:disabled) { background: color-mix(in srgb, var(--color-accent) 35%, var(--color-surface)) !important; }
+  .nc-step-btn:disabled { opacity: 0.4; cursor: default; }
   .fb-seg { display: flex; border: 1px solid var(--fb-edge); border-radius: var(--radius-small); overflow: hidden; height: 36px; background: var(--color-surface); }
   .fb-seg button { flex: 1; border: none !important; border-radius: 0 !important; margin: 0 !important; padding: 0 8px !important; background: transparent !important; color: var(--color-text-secondary) !important; font: inherit !important; font-size: 0.85rem !important; cursor: pointer; min-height: 36px; white-space: nowrap; }
   .fb-seg button + button { border-left: 1px solid var(--fb-edge) !important; }
@@ -11146,6 +11157,86 @@ var BoxGcode = (function () {
 })();
 if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
 /* END lib/box-gcode.cjs */
+/* Steppers: - value + around number fields, for a touch screen (as ncSender's probe dialog's ProbeStepper).
+ * A test here; meant for ncsender-unit-input if it works out, so it needs only parseUnitValue.
+ * The - and + buttons take no keyboard focus (tabindex -1): Tab still goes field to field. A press steps
+ * to the next whole step, holding repeats faster; ArrowUp/ArrowDown step too (Shift x10). Each step fires
+ * `input` on the field; the end of a press fires `change`.
+ * wireSteppers(root, { selector, imperial, stepOf(el, imperial) -> { step, min, max } }). */
+var NcStepper = (function () {
+  'use strict';
+  function wireSteppers(root, opts) {
+    var imperial = function () { return typeof opts.imperial === 'function' ? !!opts.imperial() : !!opts.imperial; };
+    var spec = function (el) { var s = opts.stepOf(el, imperial()) || {}; return { step: s.step || 1, min: s.min == null ? -Infinity : s.min, max: s.max == null ? Infinity : s.max }; };
+    var valueOf = function (el) {
+      var t = el.value.trim();
+      if (!t) return null;
+      var v = el.getAttribute('data-unit') ? NcUnitInput.parseUnitValue(t, imperial(), el.getAttribute('data-unit')) : Number(t.replace(',', '.'));
+      return v == null || !isFinite(v) ? null : v;
+    };
+    var decimals = function (step) { var s = String(step); return s.indexOf('.') < 0 ? 0 : s.length - s.indexOf('.') - 1; };
+    function bump(el, dir, times) {
+      if (el.disabled || el.readOnly) return false;
+      var s = spec(el), step = s.step * (times || 1), cur = valueOf(el);
+      var next = cur == null ? (dir > 0 ? Math.max(step, s.min) : s.min) :
+        (dir > 0 ? Math.floor(cur / step + 1e-6) + 1 : Math.ceil(cur / step - 1e-6) - 1) * step;
+      if (!isFinite(next)) return false;
+      next = Math.min(s.max, Math.max(s.min, next));
+      var text = String(Number(next.toFixed(decimals(s.step) + 2)));
+      if (text === el.value.trim()) return false;
+      el.value = text;
+      el.dispatchEvent(new Event('input', { bubbles: true }));
+      return true;
+    }
+    function refresh(box) {
+      var el = box.querySelector('input'), s = spec(el), v = valueOf(el), b = box.querySelectorAll('.nc-step-btn');
+      b[0].disabled = el.disabled || (v != null && v <= s.min + 1e-9);
+      b[1].disabled = el.disabled || (v != null && v >= s.max - 1e-9);
+      box.classList.toggle('is-disabled', el.disabled);
+    }
+    var timer = null, held = null;
+    function release() {
+      if (timer) { clearTimeout(timer); timer = null; }
+      if (held) { var el = held; held = null; el.dispatchEvent(new Event('change', { bubbles: true })); }
+    }
+    function button(text, dir, el) {
+      var b = document.createElement('button');
+      b.type = 'button'; b.className = 'nc-step-btn'; b.textContent = text; b.tabIndex = -1;
+      b.setAttribute('aria-label', (dir > 0 ? 'Increase ' : 'Decrease ') + (el.id || 'value'));
+      b.addEventListener('pointerdown', function (e) {
+        if (e.button !== 0 || b.disabled) return;
+        e.preventDefault(); release(); held = el; bump(el, dir);
+        var delay = 400;
+        var again = function () { if (!bump(el, dir)) return release(); delay = Math.max(50, delay * 0.8); timer = setTimeout(again, delay); };
+        timer = setTimeout(again, delay);
+      });
+      ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (t) { b.addEventListener(t, release); });
+      b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
+      // A click with no pointer press (a screen reader): one step.
+      b.addEventListener('click', function (e) { if (e.detail === 0 && bump(el, dir)) el.dispatchEvent(new Event('change', { bubbles: true })); });
+      return b;
+    }
+    var boxes = [];
+    root.querySelectorAll(opts.selector).forEach(function (el) {
+      var box = document.createElement('div');
+      box.className = 'nc-step';
+      el.parentNode.insertBefore(box, el);
+      box.appendChild(button('−', -1, el)); box.appendChild(el); box.appendChild(button('+', 1, el));
+      el.addEventListener('keydown', function (e) {
+        if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+        e.preventDefault(); e.stopPropagation();
+        if (bump(el, e.key === 'ArrowUp' ? 1 : -1, e.shiftKey ? 10 : 1)) el.dispatchEvent(new Event('change', { bubbles: true }));
+      });
+      boxes.push(box);
+    });
+    // Disabled and at-the-limit states follow the fields, however they change.
+    var sync = function () { boxes.forEach(refresh); };
+    root.addEventListener('input', sync); root.addEventListener('change', sync);
+    sync();
+    return { refresh: sync };
+  }
+  return { wireSteppers: wireSteppers };
+})();
 (function () {
   'use strict';
   var FALLBACK_PORT = __SERVER_PORT__;
@@ -11187,6 +11278,26 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     ['fb-itemL', 'itemL', 'length', null, true], ['fb-itemW', 'itemW', 'length', null, true], ['fb-itemH', 'itemH', 'length', null, true],
     ['fb-padding', 'padding', 'length0', 5]
   ];
+  // Stepper steps, in the units shown: [mm, in] by kind; FINE and COARSE fields step 10x smaller/larger.
+  var FINE = /^fb-(penDown|thickness|clearance|creaseDepth|scoreDepth|cutDepth|grooveDepth|passDepth|millDepth|zStep|focusZ|tabHeight|slot|bit)$/;
+  var COARSE = /^fb-(sheetW|sheetH|stockW|stockH)$/;
+  function stepOf(el, imp) {
+    var f = FIELDS.filter(function (x) { return x[0] === el.id; })[0], kind = f ? f[2] : 'num';
+    if (kind === 'length' || kind === 'length0' || kind === 'signed') {
+      var st = imp ? 0.05 : 1;
+      if (FINE.test(el.id)) st = imp ? 0.005 : 0.1;
+      else if (COARSE.test(el.id)) st = imp ? 0.5 : 10;
+      return { step: st, min: kind === 'signed' ? null : (kind === 'length0' ? 0 : st) };
+    }
+    if (kind === 'feed') return { step: imp ? 5 : 100, min: imp ? 5 : 100 };
+    if (kind === 'pct') return { step: 5, min: 1, max: 100 };
+    if (el.id === 'fb-rpm') return { step: 1000, min: 1000 };
+    if (el.id === 'fb-sMax') return { step: 100, min: 1 };
+    if (kind === 'count') return { step: 1, min: 1 };
+    if (kind === 'count0') return { step: 1, min: 0 };
+    if (kind === 'num0') return { step: 0.5, min: 0 };
+    return { step: 0.1, min: 0.1 };
+  }
   // Checkboxes and the lettering: [id, key].
   var CHECKS = [['fb-lockSlits', 'lockSlits'], ['fb-handHoles', 'handHoles'], ['fb-window', 'window'], ['fb-tearStrip', 'tearStrip'],
     ['fb-shareCuts', 'shareCuts'], ['fb-saveFiles', 'saveFiles'], ['fb-penFirst', 'penFirst'], ['fb-fill', 'fill']];
@@ -11547,6 +11658,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     applyVisibility();
     var c = compute();
     ROOT.querySelectorAll('.fb-input').forEach(function (e) { e.classList.toggle('fb-error', !!state.errors[e.id]); });
+    if (state.steppers) state.steppers.refresh();
     drawFlat(c); drawFolded(c);
     var note = $('fb-note'), gen = $('fb-generate');
     note.classList.remove('fb-bad', 'fb-warn');
@@ -11886,7 +11998,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     $('fb-close').addEventListener('click', function () { persist(); window.postMessage({ type: 'close-plugin-dialog' }, '*'); });
     $('fb-generate').addEventListener('click', generate);
     document.addEventListener('keydown', function (e) { if (e.key === 'Escape') { persist(); window.postMessage({ type: 'close-plugin-dialog' }, '*'); } });
-    NcUnitInput.wireUnitFields(ROOT, { imperial: function () { return state.imperial; } });
+    // Arrows step through the steppers (by the field's step), so not here too.
+    NcUnitInput.wireUnitFields(ROOT, { imperial: function () { return state.imperial; }, arrows: false });
+    state.steppers = NcStepper.wireSteppers(ROOT, { selector: '.fb-input:not(.fb-text)', imperial: function () { return state.imperial; }, stepOf: stepOf });
   }
 
   async function init() {
