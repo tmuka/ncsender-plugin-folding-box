@@ -1,7 +1,7 @@
 {
   "id": "com.tmuka.folding-box",
   "name": "Folding Box Maker",
-  "version": "0.1.0",
+  "version": "0.1.1",
   "minAppVersion": "2.0.88",
   "configUi": "config.html",
   "icon": "icon.png",

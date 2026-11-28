@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.1: switches, - + steppers, no scrolling
 
 - On/off options are switches, like ncSender's visualizer (Spindle View, Auto-Fit).
 - Number fields have - and + buttons for the touch screen (hold to repeat), as in ncSender's probe dialog. Tab still
