@@ -359,7 +359,7 @@
       <h3>1. Measure and choose</h3>
       <ul><li>Pick a <b>Style</b>, and give the <b>Inside</b> size (what goes in it) or the <b>Outside</b> size. <i>Size the box from what goes in it</i> adds room around an item.</li>
         <li>Pick the <b>Material</b> or type its <b>Thickness</b>. Each fold makes the panels on its outside about one thickness wider: that's <b>Allowance per Fold</b>.</li>
-        <li>The <b>3D Preview</b> folds the box up and turns it round (a pillow box closes, dividers stand up). The round button pauses or plays it; moving <b>Fold</b> or <b>Turn</b> by hand pauses it there.</li>
+        <li>The <b>3D Preview</b> folds the box up and turns it round (a pillow box closes, dividers stand up). The round button pauses or plays it, and the next open starts the same way; moving <b>Fold</b> or <b>Turn</b> by hand pauses it there, for this time only.</li>
         <li><b>Tape</b> joins the last wall to the first with tape; a <b>Glue Tab</b> is a strip glued inside the first wall, as factory boxes have.</li></ul>
       <h3>2. Fold lines and tools</h3>
       <ul><li><b>Pen</b>: draws every line (cut them by hand), or marks the folds, dashes them, or <b>creases</b> them with a round tip (an embossing stylus in the pen holder, or a creasing wheel).</li>
@@ -11749,7 +11749,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     return v;
   }
   function persist() {
-    fetch(BASE_URL + '/api/plugins/' + PLUGIN + '/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ v: settingsNow(), favs: state.favs, animate: state.animate !== false }) }).catch(function () {});
+    fetch(BASE_URL + '/api/plugins/' + PLUGIN + '/settings', { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ v: settingsNow(), favs: state.favs, animate: state.playChoice !== false }) }).catch(function () {});
   }
   function fill(v) {
     FIELDS.forEach(function (f) { var val = v[f[1]] !== undefined ? v[f[1]] : f[3]; $(f[0]).value = show(val, f[2]); });
@@ -11950,12 +11950,13 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     $('fb-penTool').value = state.v.penTool || ''; $('fb-mainTool').value = state.v.mainTool || '';
   }
 
-  // ----- the folded view's animation (on by default; the choice is remembered) -----
+  // ----- the folded view's animation (on by default; Play/Pause is remembered, a slider moved by hand pauses only for now) -----
   // The Fold slider folds the net up, holds, opens it out, holds; the Turn slider turns it round.
   var FOLD_UP = 2500, FOLD_HOLD = 1600, FOLD_DOWN = 2500, FLAT_HOLD = 700, TURN_PER_MS = 0.02;
   var anim = { on: false, last: null, phase: FOLD_UP };
   function setPlay(on, save) {
     state.animate = !!on;
+    if (save) state.playChoice = state.animate;
     $('fb-play-icon').setAttribute('d', on ? 'M4 2h3v12H4zM9 2h3v12H9z' : 'M4 2l10 6-10 6z');
     $('fb-play').setAttribute('aria-label', on ? 'Pause' : 'Play');
     $('fb-play').title = on ? 'Pause the animation' : 'Animate: fold and turn the box';
@@ -11985,9 +11986,9 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
 
   function wire() {
     ROOT.addEventListener('input', function (e) { if (e.target.classList.contains('fb-input')) update(true); });
-    // Moving a slider by hand stops the animation there.
+    // Moving a slider by hand stops the animation there, for now: the next open plays as last chosen.
     ['fb-fold-pct', 'fb-turn'].forEach(function (id) {
-      $(id).addEventListener('input', function (e) { if (e.isTrusted && state.animate) setPlay(false, true); if (state.lastC) drawFolded(state.lastC); else update(false); });
+      $(id).addEventListener('input', function (e) { if (e.isTrusted && state.animate) setPlay(false, false); if (state.lastC) drawFolded(state.lastC); else update(false); });
     });
     $('fb-play').addEventListener('click', function () { setPlay(!state.animate, true); });
     $('fb-style').addEventListener('change', function () { state.v.style = this.value; update(true); });
@@ -12071,7 +12072,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     fillTools();
     var saved = (initialConfig && initialConfig.v) || {};
     // The animation is the viewer's choice, kept apart from the box (saved boxes and Load don't change it).
-    state.animate = !(initialConfig && initialConfig.animate === false);
+    state.animate = state.playChoice = !(initialConfig && initialConfig.animate === false);
     state.favs = initialConfig && Array.isArray(initialConfig.favs) ? initialConfig.favs.filter(function (x) { return x && x.name && x.v; }) : [];
     fillFavs('');
     var v = Object.assign({}, saved);

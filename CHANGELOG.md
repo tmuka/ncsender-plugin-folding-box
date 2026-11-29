@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- The 3D Preview remembers only the play/pause button: moving Fold or Turn by hand pauses it for this time, and it
+  plays again next time.
+
 ## 0.1.1: switches, - + steppers, no scrolling
 
 - On/off options are switches, like ncSender's visualizer (Spindle View, Auto-Fit).
