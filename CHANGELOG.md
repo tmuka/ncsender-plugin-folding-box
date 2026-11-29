@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- ncsender-unit-input 0.1.8: a touch on - or + that turns into a scroll no longer changes the value; - leaves a
+  blank (auto) field blank; the buttons are named after their field for screen readers.
+
 ## 0.1.2: the 3D Preview plays again next time
 
 - The 3D Preview remembers only the play/pause button: moving Fold or Turn by hand pauses it for this time, and it

@@ -11,6 +11,6 @@
   },
   "devDependencies": {
     "clipper-lib": "6.4.2",
-    "ncsender-unit-input": "github:tmuka/ncsender-unit-input#v0.1.6"
+    "ncsender-unit-input": "github:tmuka/ncsender-unit-input#v0.1.8"
   }
 }

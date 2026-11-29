@@ -606,6 +606,17 @@ function roundInches(inch) {
 }
 
 /**
+ * The usual step of a field in the units shown: { step, fine }. A length
+ * steps by 1 mm or 1/16" (fine 0.1 mm or 0.005"), a feed by 100 mm/min or
+ * 5 in/min (fine 10 or 0.5), anything else by 1 (fine 0.1).
+ */
+function unitStep(kind, isImperial) {
+  if (kind === 'length') return isImperial ? { step: 0.0625, fine: 0.005 } : { step: 1, fine: 0.1 };
+  if (kind === 'feed') return isImperial ? { step: 5, fine: 0.5 } : { step: 100, fine: 10 };
+  return { step: 1, fine: 0.1 };
+}
+
+/**
  * Makes every field under `root` that has a data-unit attribute
  * ("length" or "feed") work like QuickCut's:
  * - Leaving it (or Enter) rewrites what was typed as a plain number in the
@@ -613,8 +624,10 @@ function roundInches(inch) {
  *   It listens for blur (not focusout, which fires after the field's own
  *   blur) in the capture phase on root, so the plugin's own blur,
  *   focusout and Enter handlers see the plain number.
- * - Up / Down step the value like Chrome DevTools: 1, Shift 10, Alt
- *   (Option) 0.1, Ctrl (Command) 0.001, in the field's units. A step never
+ * - Up / Down step the value like Chrome DevTools, in the field's units: by
+ *   its data-step, else unitStep's (1 mm or 1/16", 100 mm/min or 5 in/min),
+ *   Shift x10, Alt (Option) the fine step (0.1 mm or 0.005"), Ctrl
+ *   (Command) 0.001. A step never
  *   goes under the field's min (data-min or min): it stops at a whole
  *   minimum and doesn't move for an odd one. data-integer steps by 1 or
  *   more. Each step fires `input`, then calls opts.onStep(el).
@@ -649,7 +662,9 @@ function wireUnitFields(root, opts) {
     var imp = imperial();
     var current = parseUnitValue(el.value, imp, el.getAttribute('data-unit'));
     if (current == null || !isFinite(current)) current = 0;
-    var step = evt.ctrlKey || evt.metaKey ? 0.001 : (evt.shiftKey ? 10 : (evt.altKey ? 0.1 : 1));
+    var u = unitStep(el.getAttribute('data-unit'), imp), own = parseFloat(el.getAttribute('data-step'));
+    var base = own > 0 ? own : u.step;
+    var step = evt.ctrlKey || evt.metaKey ? 0.001 : (evt.shiftKey ? base * 10 : (evt.altKey ? u.fine : base));
     if (el.hasAttribute('data-integer')) step = Math.max(1, step);
     var next = current + (evt.key === 'ArrowUp' ? step : -step);
     var min = parseFloat(el.getAttribute('data-min') != null ? el.getAttribute('data-min') : el.getAttribute('min'));
@@ -673,7 +688,9 @@ function wireUnitFields(root, opts) {
 }
 
 // The stepper's look, as ncSender's probe dialog (ProbeStepper): the frame is
-// the field, the input inside it between the - and + buttons. ncSender's dialog
+// the field, the input inside it between the - and + buttons. The input is
+// width 0 and grows to fill the box: its own width (20 characters) would set
+// a grid column's minimum. A read-only field's buttons are hidden. ncSender's dialog
 // rules beat plugin classes, hence !important on the buttons. wireSteppers adds
 // it once to the page (opts.css false to style it yourself).
 var STEPPER_CSS = '.nc-step{display:flex;align-items:stretch;width:100%;height:36px;box-sizing:border-box;' +
@@ -681,7 +698,8 @@ var STEPPER_CSS = '.nc-step{display:flex;align-items:stretch;width:100%;height:3
   '.nc-step:focus-within{border-color:var(--color-accent,#1abc9c)}' +
   '.nc-step:has([aria-invalid="true"]){border-color:#d32f2f}' +
   '.nc-step.is-disabled{opacity:.55}' +
-  '.nc-step>input{flex:1 1 0;min-width:0;width:auto;height:100%;margin:0;border:0 !important;border-radius:0;' +
+  '.nc-step.is-readonly .nc-step-btn{visibility:hidden}' +
+  '.nc-step>input{flex:1 1 0;min-width:0;width:0;height:100%;margin:0;border:0 !important;border-radius:0;' +
   'background:transparent;padding:0 4px;text-align:center;box-shadow:none !important;outline:none}' +
   '.nc-step-btn{flex:0 0 34px;border:0 !important;padding:0 !important;margin:0;border-radius:0 !important;min-width:0 !important;' +
   'background:color-mix(in srgb,var(--color-text-secondary,#888) 20%,var(--color-surface,#fff)) !important;' +
@@ -698,13 +716,24 @@ var STEPPER_CSS = '.nc-step{display:flex;align-items:stretch;width:100%;height:3
  *     field to field;
  *   - a press steps to the next whole step (4.3 + 1 -> 5), holding repeats
  *     faster; Up / Down step too (Shift x10);
- *   - each step fires `input` on the field, the end of a press `change`.
- * Step, min and max: opts.stepOf(el, imperial) -> { step, min, max } in the
- * units shown, else the field's data-step (or step), data-min (or min) and
- * data-max (or max); step 1 when none. Typed units are read first (data-unit).
+ *   - each step fires `input` on the field; the end of a press (a release,
+ *     an arrow key, a click with no pointer) that changed the value fires
+ *     `change`, then calls opts.onCommit(el);
+ *   - a touch that turns into a scroll (pointercancel before the first
+ *     repeat) puts the value back and fires no change;
+ *   - an empty field steps from 0 (clamped to min and max), except - on a
+ *     field with data-blank-ok (or stepOf's blankOk: true), which stays blank;
+ *   - the buttons are disabled with the field, when it's read-only (hidden
+ *     too, class is-readonly), and at its limits; they're named after the
+ *     field's label ("Increase Depth"): its <label>, aria-labelledby, else
+ *     aria-label.
+ * Step, min and max: opts.stepOf(el, imperial) -> { step, min, max, blankOk }
+ * in the units shown, else the field's data-step (or step), data-min (or
+ * min) and data-max (or max); with no step, unitStep's for its data-unit
+ * (1 mm or 1/16", 100 mm/min or 5 in/min, else 1). Typed units are read first (data-unit).
  * Wire wireUnitFields too for typed units: it leaves the arrows to this.
  * Returns { refresh, unwire }: refresh() after changing a field's value,
- * disabled or limits from code (input and change events refresh by themselves).
+ * disabled, read-only, label or limits from code (input and change events refresh by themselves).
  */
 function wireSteppers(root, opts) {
   opts = opts || {};
@@ -718,9 +747,13 @@ function wireSteppers(root, opts) {
     return isFinite(v) ? v : null;
   }
   function spec(el) {
-    var s = (opts.stepOf && opts.stepOf(el, imperial())) ||
+    var imp = imperial(), s = (opts.stepOf && opts.stepOf(el, imp)) ||
       { step: attrNum(el, 'data-step', 'step'), min: attrNum(el, 'data-min', 'min'), max: attrNum(el, 'data-max', 'max') };
-    return { step: s.step > 0 ? s.step : 1, min: s.min == null ? -Infinity : s.min, max: s.max == null ? Infinity : s.max };
+    return {
+      step: s.step > 0 ? s.step : unitStep(el.getAttribute('data-unit'), imp).step,
+      min: s.min == null ? -Infinity : s.min, max: s.max == null ? Infinity : s.max,
+      blankOk: !!s.blankOk || el.hasAttribute('data-blank-ok')
+    };
   }
   function valueOf(el) {
     var t = el.value.trim();
@@ -738,8 +771,9 @@ function wireSteppers(root, opts) {
   function bump(el, dir, times) {
     if (el.disabled || el.readOnly) return false;
     var s = spec(el), step = s.step * (times || 1), cur = valueOf(el);
-    var next = cur == null ? (dir > 0 ? Math.max(step, s.min) : s.min) :
-      (dir > 0 ? Math.floor(cur / step + 1e-6) + 1 : Math.ceil(cur / step - 1e-6) - 1) * step;
+    if (cur == null && dir < 0 && s.blankOk) return false; // blank means something
+    if (cur == null) cur = 0; // an empty field steps from 0, not from its minimum
+    var next = (dir > 0 ? Math.floor(cur / step + 1e-6) + 1 : Math.ceil(cur / step - 1e-6) - 1) * step;
     if (!isFinite(next)) return false;
     next = Math.min(s.max, Math.max(s.min, next));
     var text = String(Number(next.toFixed(decimals(s.step) + 2)));
@@ -748,41 +782,92 @@ function wireSteppers(root, opts) {
     fire(el, 'input');
     return true;
   }
-  function refresh(box) {
-    var el = box.input, s = spec(el), v = valueOf(el);
-    box.minus.disabled = el.disabled || (v != null && v <= s.min + 1e-9);
-    box.plus.disabled = el.disabled || (v != null && v >= s.max - 1e-9);
-    box.el.classList.toggle('is-disabled', !!el.disabled);
+  // Text of a node, leaving out the stepper box (a <label> may wrap it) and
+  // controls in it (a menu's every option, a button's text).
+  function textOf(n, skip) {
+    if (n === skip || /^(SELECT|BUTTON|TEXTAREA|INPUT)$/.test(n.tagName)) return '';
+    if (n.nodeType === 3) return n.nodeValue;
+    var t = '';
+    for (var c = n.firstChild; c; c = c.nextSibling) t += textOf(c, skip);
+    return t;
   }
-  var timer = null, held = null;
+  function nameOf(box) {
+    var el = box.input, t = '';
+    // A <label> wrapping the field labels the - button once the box is in
+    // it (its first labelable descendant): the label around is read too.
+    var lab = el.labels && el.labels.length ? el.labels[0] : box.el.closest && box.el.closest('label');
+    if (lab) t = textOf(lab, box.el);
+    var ids = !t.trim() && el.getAttribute('aria-labelledby');
+    if (ids) {
+      t = ids.split(/\s+/).map(function (id) {
+        var n = id && doc.getElementById(id);
+        return n ? textOf(n, box.el) : '';
+      }).join(' ');
+    }
+    if (!t.trim()) t = el.getAttribute('aria-label') || '';
+    return t.replace(/\s+/g, ' ').trim() || 'value';
+  }
+  function label(b, text) {
+    if (b.getAttribute('aria-label') !== text) b.setAttribute('aria-label', text);
+  }
+  function refresh(box) {
+    var el = box.input, s = spec(el), v = valueOf(el), off = el.disabled || el.readOnly, name = nameOf(box);
+    box.minus.disabled = off || (v != null ? v <= s.min + 1e-9 : s.blankOk);
+    box.plus.disabled = off || (v != null && v >= s.max - 1e-9);
+    box.el.classList.toggle('is-disabled', !!el.disabled);
+    box.el.classList.toggle('is-readonly', !!el.readOnly);
+    label(box.minus, 'Decrease ' + name);
+    label(box.plus, 'Increase ' + name);
+  }
+  // held: the field being pressed; start: its text at the press; repeated:
+  // whether the hold has stepped again since.
+  var timer = null, held = null, start = null, repeated = false;
+  // The end of a press: change and onCommit, when the value moved.
+  function commit(el) {
+    fire(el, 'change');
+    if (opts.onCommit) opts.onCommit(el);
+  }
   function release() {
     if (timer) { clearTimeout(timer); timer = null; }
-    if (held) { var el = held; held = null; fire(el, 'change'); }
+    if (held) { var el = held; held = null; if (el.value !== start) commit(el); }
+  }
+  // The browser cancels the press when the touch turns into a scroll: a scroll
+  // never steps, so the first step is taken back and no change fires.
+  function cancel() {
+    if (held && !repeated) {
+      var el = held;
+      if (timer) { clearTimeout(timer); timer = null; }
+      held = null;
+      if (el.value !== start) { el.value = start; fire(el, 'input'); }
+      return;
+    }
+    release();
   }
   function button(text, dir, el) {
     var b = doc.createElement('button');
     b.type = 'button'; b.className = 'nc-step-btn'; b.textContent = text; b.tabIndex = -1;
-    b.setAttribute('aria-label', (dir > 0 ? 'Increase ' : 'Decrease ') + (el.getAttribute('aria-label') || el.id || 'value'));
     b.addEventListener('pointerdown', function (e) {
       if (e.button !== 0 || b.disabled) return;
-      e.preventDefault(); release(); held = el; bump(el, dir);
+      e.preventDefault(); release(); held = el; start = el.value; repeated = false; bump(el, dir);
       var delay = 400;
       var again = function () {
+        repeated = true;
         if (!bump(el, dir)) return release();
         delay = Math.max(50, delay * 0.8); timer = setTimeout(again, delay);
       };
       timer = setTimeout(again, delay);
     });
-    ['pointerup', 'pointerleave', 'pointercancel'].forEach(function (t) { b.addEventListener(t, release); });
+    b.addEventListener('pointerup', release); b.addEventListener('pointerleave', release);
+    b.addEventListener('pointercancel', cancel);
     b.addEventListener('contextmenu', function (e) { e.preventDefault(); });
     // A click with no pointer press (a screen reader, a keyboard on the button): one step.
-    b.addEventListener('click', function (e) { if (e.detail === 0 && bump(el, dir)) fire(el, 'change'); });
+    b.addEventListener('click', function (e) { if (e.detail === 0 && !b.disabled && bump(el, dir)) commit(el); });
     return b;
   }
   function onKey(e) {
     if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
     e.preventDefault();
-    if (bump(e.target, e.key === 'ArrowUp' ? 1 : -1, e.shiftKey ? 10 : 1)) fire(e.target, 'change');
+    if (bump(e.target, e.key === 'ArrowUp' ? 1 : -1, e.shiftKey ? 10 : 1)) commit(e.target);
   }
   if (opts.css !== false && doc.head && !doc.getElementById('nc-step-css')) {
     var style = doc.createElement('style');
@@ -818,7 +903,7 @@ function wireSteppers(root, opts) {
   };
 }
 
-return { MM_PER_INCH: MM_PER_INCH, parseUnitValue: parseUnitValue, unitValueProblem: unitValueProblem, unitMmPer: unitMmPer, parseUnitMath: parseUnitMath, parseUnitQuantity: parseUnitQuantity, roundDisplay: roundDisplay, mmToDisplay: mmToDisplay, displayToMm: displayToMm, formatMm: formatMm, textToMm: textToMm, roundInches: roundInches, wireUnitFields: wireUnitFields, STEPPER_CSS: STEPPER_CSS, wireSteppers: wireSteppers };
+return { MM_PER_INCH: MM_PER_INCH, parseUnitValue: parseUnitValue, unitValueProblem: unitValueProblem, unitMmPer: unitMmPer, parseUnitMath: parseUnitMath, parseUnitQuantity: parseUnitQuantity, roundDisplay: roundDisplay, mmToDisplay: mmToDisplay, displayToMm: displayToMm, formatMm: formatMm, textToMm: textToMm, roundInches: roundInches, unitStep: unitStep, wireUnitFields: wireUnitFields, STEPPER_CSS: STEPPER_CSS, wireSteppers: wireSteppers };
 })();
 if (typeof window !== 'undefined') window.NcUnitInput = NcUnitInput;
 /* END ncsender-unit-input */
@@ -11342,6 +11427,12 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
   var FINE = /^fb-(penDown|thickness|clearance|creaseDepth|scoreDepth|cutDepth|grooveDepth|passDepth|millDepth|zStep|focusZ|tabHeight|slot|bit)$/;
   var COARSE = /^fb-(sheetW|sheetH|stockW|stockH)$/;
   function stepOf(el, imp) {
+    var s = stepFor(el, imp), f = FIELDS.filter(function (x) { return x[0] === el.id; })[0];
+    // Optional fields (blank = worked out): - leaves them blank.
+    if (f && f[4]) s.blankOk = true;
+    return s;
+  }
+  function stepFor(el, imp) {
     var f = FIELDS.filter(function (x) { return x[0] === el.id; })[0], kind = f ? f[2] : 'num';
     if (kind === 'length' || kind === 'length0' || kind === 'signed') {
       var st = imp ? 0.05 : 1;
