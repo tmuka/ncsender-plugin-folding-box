@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.2: the 3D Preview plays again next time
 
 - The 3D Preview remembers only the play/pause button: moving Fold or Turn by hand pauses it for this time, and it
   plays again next time.

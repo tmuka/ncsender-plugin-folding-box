@@ -1,6 +1,6 @@
 {
   "name": "ncsender-plugin-folding-box",
-  "version": "0.1.1",
+  "version": "0.1.2",
   "license": "GPL-3.0-only",
   "description": "ncSender plugin: custom-sized cardboard and paper boxes, cut and folded with a laser, drag knife, pen or end mill",
   "private": true,
