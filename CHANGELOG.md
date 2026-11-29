@@ -2,6 +2,8 @@
 
 ## Unreleased
 
+- The Laser menu is gone: Folding Box no longer reads Laser Toolbox's saved lasers. Max Power (S) starts from the
+  machine's PWM maximum (or 1000) and Focus Z is typed.
 - ncsender-unit-input 0.1.8: a touch on - or + that turns into a scroll no longer changes the value; - leaves a
   blank (auto) field blank; the buttons are named after their field for screen readers.
 

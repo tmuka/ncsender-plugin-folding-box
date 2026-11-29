@@ -253,7 +253,6 @@
           </div>
           <div data-head="laser" class="fb-col" style="gap:10px">
             <div class="fb-row">
-              <div class="fb-field"><label for="fb-laser">Laser</label><select class="fb-select" id="fb-laser"></select></div>
               <div class="fb-field"><label for="fb-sMax">Max Power (S)</label><input class="fb-input" id="fb-sMax"></div>
               <div class="fb-field"><label for="fb-air">Air Assist</label>
                 <select class="fb-select" id="fb-air"><option value="none">None</option><option value="M7">M7</option><option value="M8">M8</option></select></div>
@@ -11392,7 +11391,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
   var ROOT = document.querySelector('.fb-wrapper');
   var state = {
     imperial: false, atc: false, toolById: false, tools: [], safeZ: null, laser32: null, laserMode: null,
-    travel: null, travelMin: null, rapid: null, lasers: [], knife: null, v: {}, errors: {}, zones: [], wco: null, favs: []
+    travel: null, travelMin: null, rapid: null, knife: null, v: {}, errors: {}, zones: [], wco: null, favs: []
   };
   // Settings in mm (feeds mm/min): [id, key, kind, default, optional].
   var FIELDS = [
@@ -11504,7 +11503,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
   function toolNo(t) { return state.toolById ? t.toolId : t.toolNumber; }
   function toolByNo(n) { return state.tools.filter(function (t) { return String(toolNo(t)) === String(n); })[0] || null; }
   function gcodeOpts(v) {
-    var laser = state.lasers.filter(function (l) { return l.id === v.laser; })[0] || state.lasers[0] || null;
     var main = toolByNo(v.mainTool), pen = toolByNo(v.penTool);
     var knife = Object.assign({}, state.knife || {}, { offset: v.knifeOffset });
     return {
@@ -11512,7 +11510,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
       sheetW: v.sheetW, sheetH: v.sheetH, travelZ: v.travelZ, safeZ: state.safeZ, imperial: state.imperial, rapid: state.rapid,
       atc: state.atc, penTool: pen ? toolNo(pen) : 0, mainTool: main && v.head !== 'laser' ? toolNo(main) : 0, laserSpindle: state.laserSpindle,
       penDown: v.penDown, penFeed: v.penFeed, penPlunge: v.penPlunge, creaseDepth: v.creaseDepth, dash: v.dash, gap: v.dashGap,
-      sMax: v.sMax, sMin: laser && laser.sMin > 0 ? laser.sMin : 0, air: v.air, focusZ: v.focusZ, zStep: v.zStep,
+      sMax: v.sMax, air: v.air, focusZ: v.focusZ, zStep: v.zStep,
       cutPower: v.cutPower, cutFeed: v.cutFeed, cutPasses: v.cutPasses, foldPower: v.foldPower, foldFeed: v.foldFeed, foldPasses: v.foldPasses,
       knifeSettings: knife, cutDepth: v.cutDepth, scoreDepth: v.scoreDepth, knifeFeed: v.knifeFeed, knifePlunge: v.knifePlunge,
       maxPlunge: main && main.dimensions && main.dimensions.flute_length > 0 && /knife/i.test(main.type || '') ? main.dimensions.flute_length : 0,
@@ -12008,9 +12006,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
       }).catch(function () {}),
       readJson('/api/plugins/com.tmuka.drag-knife/settings').then(function (s) {
         if (s && typeof s === 'object' && s.offset >= 0) state.knife = s;
-      }).catch(function () {}),
-      readJson('/api/plugins/com.tmuka.laser-toolbox/settings').then(function (s) {
-        state.lasers = (s && Array.isArray(s.lasers) ? s.lasers : []).filter(function (l) { return l && l.id; });
       }).catch(function () {})
     ];
     tasks.push(readWco());
@@ -12026,8 +12021,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     };
     $('fb-penTool').innerHTML = opts(function (t) { return /pen/i.test(t.type || '') || /pen|marker|sharpie/i.test(t.name || ''); }, 'Pause to fit it');
     $('fb-mainTool').innerHTML = opts(function () { return true; }, 'Pause to fit it');
-    $('fb-laser').innerHTML = state.lasers.length ? state.lasers.map(function (l) { return '<option value="' + String(l.id).replace(/"/g, '') + '">' + String(l.name || l.id).replace(/[<&]/g, '') + '</option>'; }).join('')
-      : '<option value="">This laser</option>';
     $('fb-material').innerHTML = Object.keys(BoxNet.MATERIALS).map(function (k) { return '<option value="' + k + '">' + BoxNet.MATERIALS[k].name + '</option>'; }).join('') + '<option value="custom">Other</option>';
   }
   function guessTool(head) {
@@ -12123,13 +12116,6 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     $('fb-lasertest').addEventListener('click', function () { generate('lasertest'); });
     $('fb-penTool').addEventListener('change', function () { state.v.penTool = this.value; update(true); });
     $('fb-mainTool').addEventListener('change', function () { state.v.mainTool = this.value; update(true); });
-    $('fb-laser').addEventListener('change', function () {
-      state.v.laser = this.value;
-      var l = state.lasers.filter(function (x) { return x.id === state.v.laser; })[0];
-      if (l && l.sMax > 0) $('fb-sMax').value = l.sMax;
-      if (l && l.focusZ != null && isFinite(l.focusZ)) $('fb-focusZ').value = show(Number(l.focusZ), 'signed');
-      update(true);
-    });
     $('fb-material').addEventListener('change', function () {
       state.v.material = this.value;
       var m = BoxNet.MATERIALS[this.value];
@@ -12168,7 +12154,7 @@ if (typeof module !== 'undefined' && module.exports) module.exports = BoxGcode;
     fillFavs('');
     var v = Object.assign({}, saved);
     if (saved.knifeOffset === undefined && state.knife) v.knifeOffset = state.knife.offset;
-    if (saved.sMax === undefined) v.sMax = state.lasers[0] && state.lasers[0].sMax > 0 ? state.lasers[0].sMax : state.pwm2Max || 1000;
+    if (saved.sMax === undefined) v.sMax = state.pwm2Max || 1000;
     if (saved.sheetW === undefined && state.travel) { v.sheetW = Math.min(1000, state.travel.x); v.sheetH = Math.min(700, state.travel.y); }
     if (saved.material === undefined) v.thickness = BoxNet.MATERIALS.bFlute.t;
     // Inch users start from round inches.

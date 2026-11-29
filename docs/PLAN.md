@@ -132,7 +132,7 @@ One writer, `lib/box-gcode.cjs`, takes the net's segments (already placed on the
 - `M4` (dynamic power) only, `S` as % of `$30`/`$31`, `S0` on every rapid. Air assist on the output the user picks
   (M7, M8 or aux).
 - Separate Cut and Fold settings: power, feed, passes, and an optional Z step per pass.
-- Z0 is the sheet's top. The program cuts at the focus Z the user sets (Laser Toolbox's `focusZ`).
+- Z0 is the sheet's top. The program cuts at the focus Z the user sets.
 - Checks: refuse when grblHAL `$32` isn't 1 or ncSender Pro's `laserMode` is off, and say which. This uses Laser
   Toolbox's `setupChecks`.
 - Safety in the header: power, passes, and "never leave a laser on cardboard unattended". The dialog says the same.
