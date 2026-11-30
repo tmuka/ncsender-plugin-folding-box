@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.1.3: no Laser menu, steadier - + buttons
 
 - The Laser menu is gone: Folding Box no longer reads Laser Toolbox's saved lasers. Max Power (S) starts from the
   machine's PWM maximum (or 1000) and Focus Z is typed.
